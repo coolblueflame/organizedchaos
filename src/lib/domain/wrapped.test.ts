@@ -48,7 +48,7 @@ describe('yearWrapped', () => {
     ], lists, NOW, 4);
     expect(r.created).toBe(3); // all created 2026-01-05
     expect(r.trackedMs).toBe(5_400_000);
-    expect(r.topLists).toEqual([
+    expect(r.headliners.map(({ title, count }) => ({ title, count }))).toEqual([
       { title: 'Home', count: 2 },
       { title: 'Work', count: 1 },
     ]);
@@ -69,7 +69,93 @@ describe('yearWrapped', () => {
     expect(r.busiestDay).toBeNull();
     expect(r.busiestMonth).toBeNull();
     expect(r.longestHaul).toBeNull();
-    expect(r.topLists).toEqual([]);
+    expect(r.headliners).toEqual([]);
+    expect(r.onRepeat).toEqual([]);
+    expect(r.words).toEqual([]);
+    expect(r.busiestWeekday).toBeNull();
+    expect(r.powerHour).toBeNull();
+    expect(r.firstWin).toBeNull();
+  });
+
+  it('headlines each busy list with different things, one-offs ahead of repeats (2026-12-01 ask)', () => {
+    const lists = [list('L1', 'Home'), list('L2', 'Hobbies')];
+    const water = [1, 2, 3, 4, 5].map((d) => done({
+      completedAt: at(`2026-03-0${d}T10:00:00`), listId: 'L1', priority: 'max', name: 'Drink water' }));
+    const r = yearWrapped([
+      ...water,
+      done({ completedAt: at('2026-02-01T10:00:00'), listId: 'L1', name: 'fixed the sink', priority: 'low' }),
+      done({ completedAt: at('2026-02-02T10:00:00'), listId: 'L1', name: 'repainted the door', priority: 'high' }),
+      done({ completedAt: at('2026-02-03T10:00:00'), listId: 'L2', name: 'learned a song' }),
+    ], lists, NOW, 4);
+    expect(r.headliners.map((h) => h.title)).toEqual(['Home', 'Hobbies']);
+    expect(r.headliners[0]!.count).toBe(7);
+    expect(r.headliners[0]!.wins.map((t) => t.name), 'one-offs by priority, then the habit once')
+      .toEqual(['repainted the door', 'fixed the sink', 'Drink water']);
+    expect(r.headliners[1]!.wins.map((t) => t.name)).toEqual(['learned a song']);
+  });
+
+  it('shows at most four lists of at most three headlines each', () => {
+    const lists = ['A', 'B', 'C', 'D', 'E'].map((id) => list(id, `list ${id}`));
+    const tasks = lists.flatMap((l, i) => Array.from({ length: 6 - i }, (_, k) =>
+      done({ completedAt: at('2026-04-01T10:00:00') + k, listId: l.id, name: `${l.id} thing ${k}` })));
+    const r = yearWrapped(tasks, lists, NOW, 4);
+    expect(r.headliners.map((h) => h.title)).toEqual(['list A', 'list B', 'list C', 'list D']);
+    expect(r.headliners.every((h) => h.wins.length === 3)).toBe(true);
+  });
+
+  it('puts the habits on repeat, matching names loosely and across lists', () => {
+    const r = yearWrapped([
+      ...[1, 2, 3].map((d) => done({ completedAt: at(`2026-05-0${d}T10:00:00`), listId: 'L1', name: 'walk the dog' })),
+      done({ completedAt: at('2026-05-09T10:00:00'), listId: 'L2', name: '  Walk  the dog ' }),
+      ...[1, 2].map((d) => done({ completedAt: at(`2026-05-1${d}T10:00:00`), name: 'only twice' })),
+    ], [], NOW, 4);
+    expect(r.onRepeat).toEqual([{ name: 'Walk  the dog', count: 4 }]);
+  });
+
+  it('finds the words shared by one-off tasks, filler and repeats left out', () => {
+    const r = yearWrapped([
+      done({ completedAt: at('2026-06-01T10:00:00'), name: 'Fix the guitar amp' }),
+      done({ completedAt: at('2026-06-02T10:00:00'), name: 'restring guitar' }),
+      done({ completedAt: at('2026-06-03T10:00:00'), name: 'fix bike chain' }),
+      done({ completedAt: at('2026-06-04T10:00:00'), name: 'Guitar: learn a new song' }),
+      // A repeated name is a habit, not a trend: its words stay out.
+      ...[1, 2, 3].map((d) => done({ completedAt: at(`2026-06-1${d}T10:00:00`), name: 'practice guitar' })),
+      // "the", "for" and "new" are filler; "2026" is a bare number.
+      done({ completedAt: at('2026-06-05T10:00:00'), name: 'the plan for 2026' }),
+      done({ completedAt: at('2026-06-06T10:00:00'), name: 'the new list for 2026' }),
+      done({ completedAt: at('2026-06-07T10:00:00'), name: 'new shoes' }),
+    ], [], NOW, 4);
+    expect(r.words).toEqual([{ word: 'guitar', count: 3 }, { word: 'fix', count: 2 }]);
+  });
+
+  it('finds the busiest weekday by app-day and the power hour', () => {
+    const r = yearWrapped([
+      // Two on Tuesday 2026-03-03 (one at 1am Wednesday, still Tuesday's app-day).
+      done({ completedAt: at('2026-03-03T21:00:00') }),
+      done({ completedAt: at('2026-03-04T01:00:00') }),
+      done({ completedAt: at('2026-03-06T21:30:00') }), // a Friday
+    ], [], NOW, 4);
+    expect(r.busiestWeekday).toEqual({ day: 2, count: 2 });
+    expect(r.powerHour).toEqual({ hour: 21, count: 2 });
+  });
+
+  it('remembers the year\'s first one-off finish, skipping habits', () => {
+    const r = yearWrapped([
+      done({ completedAt: at('2026-02-01T10:00:00'), name: 'second' }),
+      done({ completedAt: at('2026-01-03T10:00:00'), name: 'opening act' }),
+      done({ completedAt: at('2025-12-31T10:00:00'), name: 'last year' }),
+      done({ completedAt: at('2026-01-01T10:00:00'), name: 'vitamins' }),
+      done({ completedAt: at('2026-01-02T10:00:00'), name: 'vitamins' }),
+    ], [], NOW, 4);
+    expect(r.firstWin!.name).toBe('opening act');
+  });
+
+  it('falls back to the first finish of all when everything repeated', () => {
+    const r = yearWrapped([
+      done({ completedAt: at('2026-01-02T10:00:00'), name: 'vitamins' }),
+      done({ completedAt: at('2026-01-01T10:00:00'), name: 'vitamins' }),
+    ], [], NOW, 4);
+    expect(r.firstWin!.completedAt).toBe(at('2026-01-01T10:00:00'));
   });
 });
 

@@ -9,7 +9,8 @@
  * and is read directly by the view, not funneled through here.
  */
 import { appDayKey } from './time';
-import { priorityRank, type List, type Task } from './types';
+import { headlineWins, nameKey } from './headliners';
+import type { List, Task } from './types';
 
 export interface YearWrapped {
   year: number;
@@ -23,12 +24,54 @@ export interface YearWrapped {
   /** Distinct app-days with at least one completion. */
   activeDays: number;
   trackedMs: number;
-  /** Up to three lists where the year's work actually happened. */
-  topLists: Array<{ title: string; count: number }>;
+  /**
+   * Up to four lists where the year's work happened, busiest first, each with
+   * up to three headline completions from it (see headlineWins): one per
+   * name, things done once ahead of repeats.
+   */
+  headliners: Array<{ title: string; count: number; wins: Task[] }>;
   /** The year's most patient victory: completed this year, created longest ago. */
   longestHaul: { task: Task; waitDays: number } | null;
-  /** Up to five headline completions: highest priority, then most recent. */
-  topWins: Task[];
+  /** Up to three names finished the most times, each at least three times. */
+  onRepeat: Array<{ name: string; count: number }>;
+  /**
+   * Up to six words shared by the most one-off completions (names finished
+   * exactly once this year), filler words left out. Each task counts a word
+   * once; a word needs at least two tasks.
+   */
+  words: Array<{ word: string; count: number }>;
+  /** The weekday (0 = Sunday) of the most completions, by app-day. */
+  busiestWeekday: { day: number; count: number } | null;
+  /** The clock hour (0-23) the most completions landed in. */
+  powerHour: { hour: number; count: number } | null;
+  /**
+   * The year's first one-off completion (a name finished once this year), or
+   * its first completion of all when every name repeated: a daily habit is
+   * a poor "where it started".
+   */
+  firstWin: Task | null;
+}
+
+/**
+ * Words too common in task names to say anything about a year. Kept short on
+ * purpose: verbs like "fix" or "call" are exactly the trends worth showing.
+ */
+const FILLER = new Set([
+  'the', 'a', 'an', 'and', 'or', 'but', 'to', 'for', 'of', 'in', 'on', 'at', 'by', 'with',
+  'from', 'into', 'onto', 'up', 'out', 'off', 'about', 'over', 'as', 'is', 'be', 'it', 'its',
+  'this', 'that', 'these', 'those', 'my', 'me', 'i', 'our', 'we', 'you', 'your', 'some',
+  'all', 'any', 'more', 'get', 'do', 'go', 'via', 'vs', 'etc', 'not', 'no', 'so', 'if',
+  'new', 'old', 'one', 'thing', 'things', 'stuff',
+]);
+
+/**
+ * The words of a task name worth counting: lower case, letters and digits
+ * only (apostrophes dropped so "mom's" is "moms"), at least three characters,
+ * not filler and not a bare number.
+ */
+export function nameWords(name: string): string[] {
+  return name.toLowerCase().replace(/['’]/g, '').split(/[^\p{L}\p{N}]+/u)
+    .filter((w) => w.length >= 3 && !FILLER.has(w) && !/^\d+$/.test(w));
 }
 
 export function yearWrapped(
@@ -39,7 +82,9 @@ export function yearWrapped(
 
   const byMonth = new Array<number>(12).fill(0);
   const byDay = new Map<string, number>();
-  const byList = new Map<string, number>();
+  const byList = new Map<string, Task[]>();
+  const byWeekday = new Array<number>(7).fill(0);
+  const byHour = new Array<number>(24).fill(0);
   const winsPool: Task[] = [];
   let created = 0;
   let trackedMs = 0;
@@ -57,7 +102,12 @@ export function yearWrapped(
     winsPool.push(t);
     byMonth[Number(key.slice(5, 7)) - 1]! += 1;
     byDay.set(key, (byDay.get(key) ?? 0) + 1);
-    byList.set(t.listId, (byList.get(t.listId) ?? 0) + 1);
+    const inList = byList.get(t.listId);
+    if (inList) inList.push(t);
+    else byList.set(t.listId, [t]);
+    // The app-day's weekday, so a 1am finish counts toward the evening before.
+    byWeekday[new Date(`${key}T12:00:00`).getDay()]! += 1;
+    byHour[new Date(t.completedAt).getHours()]! += 1;
     if (t.activeMs) trackedMs += t.activeMs;
 
     if (t.createdAt) {
@@ -76,18 +126,58 @@ export function yearWrapped(
   }
 
   const titles = new Map(lists.map((l) => [l.id, l.title]));
-  const topLists = [...byList.entries()]
-    .sort((a, b) => b[1] - a[1])
-    .slice(0, 3)
-    .map(([listId, count]) => ({ title: titles.get(listId) ?? 'a lost list', count }));
+  const headliners = [...byList.entries()]
+    .sort((a, b) => b[1].length - a[1].length)
+    .slice(0, 4)
+    .map(([listId, done]) => ({
+      title: titles.get(listId) ?? 'a lost list',
+      count: done.length,
+      wins: headlineWins(done, 3, true),
+    }));
 
-  const topWins = [...winsPool]
-    .sort((a, b) => {
-      const byPriority = priorityRank(b.priority) - priorityRank(a.priority);
-      if (byPriority !== 0) return byPriority;
-      return b.completedAt! - a.completedAt!;
-    })
-    .slice(0, 5);
+  // Names counted across the whole year, so a habit split over two lists is one habit.
+  const byName = new Map<string, Task[]>();
+  for (const t of winsPool) {
+    const k = nameKey(t.name);
+    if (!k) continue;
+    const same = byName.get(k);
+    if (same) same.push(t);
+    else byName.set(k, [t]);
+  }
+  const onRepeat = [...byName.values()]
+    .filter((done) => done.length >= 3)
+    .sort((a, b) => b.length - a.length)
+    .slice(0, 3)
+    .map((done) => ({
+      // Shown as most recently written, in case the spelling changed over the year.
+      name: done.reduce((a, b) => (b.completedAt! > a.completedAt! ? b : a)).name.trim(),
+      count: done.length,
+    }));
+
+  const wordCounts = new Map<string, number>();
+  for (const done of byName.values()) {
+    if (done.length !== 1) continue;
+    for (const w of new Set(nameWords(done[0]!.name))) wordCounts.set(w, (wordCounts.get(w) ?? 0) + 1);
+  }
+  const words = [...wordCounts.entries()]
+    .filter(([, count]) => count >= 2)
+    // Ties broken alphabetically, so the same library always reads the same.
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 6)
+    .map(([word, count]) => ({ word, count }));
+
+  const peak = (counts: number[]) => {
+    let best: { at: number; count: number } | null = null;
+    counts.forEach((count, at) => { if (count > (best?.count ?? 0)) best = { at, count }; });
+    return best as { at: number; count: number } | null;
+  };
+  const weekdayPeak = peak(byWeekday);
+  const hourPeak = peak(byHour);
+
+  const earliest = (pool: Task[]) => pool.reduce<Task | null>(
+    (first, t) => (!first || t.completedAt! < first.completedAt! ? t : first), null);
+  const oneOffs = [...byName.values()].filter((done) => done.length === 1).map((done) => done[0]!);
+  const firstWin = earliest(oneOffs) ?? earliest(winsPool);
 
   return {
     year,
@@ -98,9 +188,13 @@ export function yearWrapped(
     busiestMonth,
     activeDays: byDay.size,
     trackedMs,
-    topLists,
+    headliners,
     longestHaul,
-    topWins,
+    onRepeat,
+    words,
+    busiestWeekday: weekdayPeak && { day: weekdayPeak.at, count: weekdayPeak.count },
+    powerHour: hourPeak && { hour: hourPeak.at, count: hourPeak.count },
+    firstWin,
   };
 }
 

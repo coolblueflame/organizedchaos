@@ -36,6 +36,10 @@
 
   const dayName = (key: string) =>
     new Date(`${key}T12:00:00`).toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
+  const WEEKDAYS = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'];
+  const hourName = (h: number) => new Date(2000, 0, 1, h).toLocaleTimeString(undefined, { hour: 'numeric' });
+  const shortDate = (ms: number) =>
+    new Date(ms).toLocaleDateString(undefined, { month: 'long', day: 'numeric' });
 </script>
 
 <main>
@@ -49,10 +53,10 @@
          of a taste to make December 1st a date worth circling. -->
     <section class="panel hero" data-testid="wrapped-teaser">
       <span class="hero-num">{r.completions}</span>
-      <span class="hero-label">done in {r.year} — so far</span>
+      <span class="hero-label">done in {r.year}, so far</span>
       <p class="tease">the year is still writing itself.
-        the full story unwraps in <strong>{countdown} day{countdown === 1 ? '' : 's'}</strong>
-        — December 1st. 🎁</p>
+        the full story unwraps in <strong>{countdown} day{countdown === 1 ? '' : 's'}</strong>:
+        December 1st. 🎁</p>
     </section>
   {:else}
     <section class="panel hero" data-testid="wrapped-hero">
@@ -74,19 +78,67 @@
         {/each}
       </div>
       {#if r.busiestMonth && r.busiestMonth.count > 0}
-        <p class="note">{MONTH_NAMES[r.busiestMonth.month]} was the big one — {r.busiestMonth.count} finished.</p>
+        <p class="note">{MONTH_NAMES[r.busiestMonth.month]} was the big one: {r.busiestMonth.count} finished.</p>
       {/if}
       {#if r.busiestDay && r.busiestDay.count > 1}
         <p class="note">single best day: {dayName(r.busiestDay.key)}, {r.busiestDay.count} in a day.</p>
       {/if}
     </section>
 
-    {#if r.topLists.length > 0}
-      <section class="panel" data-testid="wrapped-lists">
-        <h2>where the year happened</h2>
+    {#if r.completions >= 7 && r.busiestWeekday && r.powerHour}
+      <!-- Below a week's worth of finishes, a "favourite day" is just noise. -->
+      <section class="panel" data-testid="wrapped-rhythm">
+        <h2>your rhythm</h2>
+        <span class="line">{WEEKDAYS[r.busiestWeekday.day]} were your day: {r.busiestWeekday.count} finished</span>
+        <span class="line">power hour: {hourName(r.powerHour.hour)}, with {r.powerHour.count} done in that hour</span>
+      </section>
+    {/if}
+
+    {#if r.firstWin}
+      <section class="panel" data-testid="wrapped-first">
+        <h2>where it started</h2>
+        <p class="haul">the year opened with “{r.firstWin.name || 'untitled'}”
+          on {shortDate(r.firstWin.completedAt!)}.</p>
+      </section>
+    {/if}
+
+    {#if r.headliners.length > 0}
+      <section class="panel" data-testid="wrapped-wins">
+        <h2>the headliners</h2>
+        {#each r.headliners as l, i (l.title + i)}
+          <div class="group" data-testid="wrapped-list-{i}">
+            <span class="group-title"><span class="rank">{i + 1}</span> {l.title}
+              <span class="dim">· {l.count} done</span></span>
+            <ul>
+              {#each l.wins as t (t.id)}
+                <li><Glyph name="check" size={11} /> {t.name || 'untitled'}</li>
+              {/each}
+            </ul>
+          </div>
+        {/each}
+      </section>
+    {:else}
+      <p class="empty">// a quiet year so far. the dice are patient</p>
+    {/if}
+
+    {#if r.words.length > 0}
+      <section class="panel" data-testid="wrapped-words">
+        <h2>words of the year</h2>
+        <p class="hint">the words your one-off tasks kept coming back to</p>
+        <div class="chips">
+          {#each r.words as w (w.word)}
+            <span class="chip">{w.word} <span class="dim">×{w.count}</span></span>
+          {/each}
+        </div>
+      </section>
+    {/if}
+
+    {#if r.onRepeat.length > 0}
+      <section class="panel" data-testid="wrapped-repeat">
+        <h2>on repeat</h2>
         <ol>
-          {#each r.topLists as l, i (l.title + i)}
-            <li><span class="rank">{i + 1}</span> {l.title} <span class="dim">— {l.count}</span></li>
+          {#each r.onRepeat as h, i (h.name + i)}
+            <li><span class="rank">↻</span> {h.name || 'untitled'} <span class="dim">×{h.count}</span></li>
           {/each}
         </ol>
       </section>
@@ -96,10 +148,11 @@
       <section class="panel" data-testid="wrapped-haul">
         <h2>the long game</h2>
         <p class="haul">“{r.longestHaul.task.name || 'untitled'}” waited
-          <strong>{r.longestHaul.waitDays} days</strong> — and you still got it. 🏆</p>
+          <strong>{r.longestHaul.waitDays} days</strong>, and you still got it. 🏆</p>
       </section>
     {/if}
 
+    {#if r.trackedMs > 0 || app.eggBestStreak >= 3 || discoveries > 0 || app.eggTrivia.total > 0}
     <section class="panel" data-testid="wrapped-extras">
       {#if r.trackedMs > 0}
         <span class="line">⧗ {formatElapsed(r.trackedMs)} of tracked focus</span>
@@ -114,19 +167,8 @@
         <span class="line">? trivia record: {app.eggTrivia.correct}/{app.eggTrivia.total}</span>
       {/if}
     </section>
-
-    {#if r.topWins.length > 0}
-      <section class="panel" data-testid="wrapped-wins">
-        <h2>the headliners</h2>
-        <ul>
-          {#each r.topWins as t (t.id)}
-            <li><Glyph name="check" size={11} /> {t.name || 'untitled'}</li>
-          {/each}
-        </ul>
-      </section>
-    {:else}
-      <p class="empty">// a quiet year so far — the dice are patient</p>
     {/if}
+
   {/if}
 </main>
 
@@ -163,4 +205,15 @@
   .haul strong { color: var(--acc-orange); }
   .line { font-family: var(--font-mono); font-size: 0.85rem; color: var(--text); display: flex; align-items: center; gap: 6px; }
   .empty { color: var(--dim); font-family: var(--font-mono); font-size: 0.85rem; }
+  .group { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+  .group-title { font-size: 0.88rem; font-weight: 600; display: flex; align-items: baseline; gap: 8px; }
+  .group-title .dim { font-weight: 400; font-family: var(--font-mono); font-size: 0.72rem; }
+  .group ul { margin: 2px 0 0 22px; gap: 4px; }
+  .group li { font-size: 0.84rem; }
+  .hint { margin: 0; color: var(--dim); font-family: var(--font-mono); font-size: 0.7rem; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+  .chip {
+    font-family: var(--font-mono); font-size: 0.8rem; padding: 3px 9px; border-radius: 999px;
+    background: color-mix(in srgb, var(--acc-purple) 18%, var(--bg2)); color: var(--text);
+  }
 </style>

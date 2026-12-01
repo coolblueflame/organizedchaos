@@ -58,8 +58,8 @@ test('in December, Wrapped opens with the year in superlatives', async ({ page }
   await expect(page.getByTestId('wrapped-hero')).toContainText('2');
   await expect(page.getByTestId('wrapped-hero')).toContainText('things finished');
   await expect(page.getByTestId('wrapped-months')).toBeVisible();
-  await expect(page.getByTestId('wrapped-lists')).toContainText('Year of Doing');
   const wins = page.getByTestId('wrapped-wins');
+  await expect(wins).toContainText('Year of Doing');
   await expect(wins).toContainText('shipped the app');
   await expect(wins).toContainText('learned the banjo');
   await expect(page.getByTestId('wrapped-teaser')).toHaveCount(0); // unsealed
@@ -67,4 +67,48 @@ test('in December, Wrapped opens with the year in superlatives', async ({ page }
   // Back lands on stats.
   await page.getByTestId('back').click();
   await expect(page.getByTestId('stats-estimate')).toBeVisible();
+});
+
+test('a full year gets its words, its habits, its rhythm and where it started (2026-12-01 ask)', async ({ page }) => {
+  const year = new Date().getFullYear();
+  await pinClock(page, new Date(year, 11, 15, 12, 0));
+  await page.getByTestId('new-list').click();
+  await page.getByTestId('new-list-input').fill('Hobbies');
+  await page.getByTestId('new-list-input').press('Enter');
+  await page.getByTestId('back').click();
+  const listId = (await page.getByTestId(/^list-row-/).first().getAttribute('data-testid'))!.replace('list-row-', '');
+  await page.evaluate(({ listId, year }) => new Promise<void>((resolve, reject) => {
+    const req = indexedDB.open('organizedchaos');
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const tx = req.result.transaction('tasks', 'readwrite');
+      const put = (id: string, name: string, month: number, day: number, priority = 'medium') => {
+        const at = new Date(year, month, day, 10).getTime();
+        tx.objectStore('tasks').put({ id, listId, name, notes: '', tagIds: [], priority, inProgress: false,
+          createdAt: at - 1000, updatedAt: at, completedAt: at, deleted: false });
+      };
+      for (let d = 1; d <= 6; d++) put(`water-${d}`, 'Drink water', 5, d, 'max');
+      put('g1', 'restring the guitar', 1, 3);
+      put('g2', 'learn a guitar song', 2, 3);
+      put('g3', 'guitar shopping', 3, 3);
+      put('first', 'the very first thing', 0, 5);
+      tx.oncomplete = () => { req.result.close(); resolve(); };
+      tx.onerror = () => reject(tx.error);
+    };
+  }), { listId, year });
+  await page.reload();
+  await pinClock(page, new Date(year, 11, 15, 12, 0));
+  await page.getByTestId('stats-strip').click();
+  await page.getByTestId('stats-wrapped-link').click();
+
+  const top = page.getByTestId('wrapped-list-0');
+  await expect(top).toContainText('Hobbies');
+  // The max-priority habit used to fill every slot. One-offs come first
+  // now, and with four of them the habit lives under "on repeat" instead.
+  await expect(top.getByRole('listitem')).toHaveCount(3);
+  await expect(top.getByText('Drink water')).toHaveCount(0);
+  await expect(page.getByTestId('wrapped-repeat')).toContainText('Drink water ×6');
+  await expect(page.getByTestId('wrapped-words')).toContainText('guitar ×3');
+  await expect(page.getByTestId('wrapped-rhythm')).toContainText('power hour');
+  await expect(page.getByTestId('wrapped-first')).toContainText('the very first thing');
 });

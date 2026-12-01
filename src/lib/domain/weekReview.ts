@@ -5,7 +5,8 @@
  */
 import { appDayKey } from './time';
 import { estimateOutcome } from './stats';
-import { priorityRank, type Task } from './types';
+import { headlineWins } from './headliners';
+import type { Task } from './types';
 
 export interface WeekReview {
   /** App-day keys, Sunday first — index into `daily`. */
@@ -19,7 +20,7 @@ export interface WeekReview {
   trackedMs: number;
   /** Estimate scoreboard over completions where both sides exist. */
   estimates: { on: number; over: number; under: number } | null;
-  /** Up to five headline completions: highest priority, then most recent. */
+  /** Up to five headline completions, one per name: highest priority, then most recent. */
   topWins: Task[];
 }
 
@@ -76,13 +77,7 @@ export function weekReview(tasks: Task[], now: Date, rolloverHour: number): Week
     if (daily[i]! > (bestDay?.count ?? 0)) bestDay = { key: thisWeek[i]!, count: daily[i]! };
   }
 
-  const topWins = [...winsPool]
-    .sort((a, b) => {
-      const byPriority = priorityRank(b.priority) - priorityRank(a.priority);
-      if (byPriority !== 0) return byPriority;
-      return b.completedAt! - a.completedAt!;
-    })
-    .slice(0, 5);
+  const topWins = headlineWins(winsPool, 5);
 
   return {
     dayKeys: thisWeek,

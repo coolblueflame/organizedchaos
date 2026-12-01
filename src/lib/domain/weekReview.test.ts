@@ -57,6 +57,16 @@ describe('weekReview', () => {
     expect(r.topWins[1]!.name).toBe('small 5'); // most recent of the mediums
   });
 
+  it('a thing done many times is one headline, not five', () => {
+    // A ritual writes a fresh record per completion; a high-priority one
+    // would otherwise fill every slot with its own name.
+    const water = [1, 2, 3, 4].map((h) =>
+      done({ completedAt: at(`2026-07-28T1${h}:00:00`), priority: 'high', name: 'Drink water' }));
+    const r = weekReview([...water, done({ completedAt: at('2026-07-28T09:00:00'), name: 'other' })], NOW, 4);
+    expect(r.topWins.map((t) => t.name)).toEqual(['Drink water', 'other']);
+    expect(r.topWins[0]!.completedAt, 'the most recent of the repeats').toBe(at('2026-07-28T14:00:00'));
+  });
+
   it('an empty week reports honest zeroes', () => {
     const r = weekReview([], NOW, 4);
     expect(r.completions).toBe(0);
