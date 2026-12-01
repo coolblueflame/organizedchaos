@@ -16,32 +16,42 @@
 
 const STORAGE_KEY = 'oc-egg-bags';
 
+/** poolKey → the pool's length when its bag was last dealt from. */
+const SIZES_KEY = 'oc-egg-bag-sizes';
+
 /** poolKey → the indices still undealt from the current shuffle. */
 let bags: Record<string, number[]> | null = null;
+let sizes: Record<string, number> = {};
+
+function readJson<T>(key: string, fallback: T): T {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : null;
+    return raw ? (JSON.parse(raw) as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 function load(): Record<string, number[]> {
   if (bags) return bags;
-  try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(STORAGE_KEY) : null;
-    bags = raw ? (JSON.parse(raw) as Record<string, number[]>) : {};
-  } catch {
-    bags = {};
-  }
+  bags = readJson<Record<string, number[]>>(STORAGE_KEY, {});
+  sizes = readJson<Record<string, number>>(SIZES_KEY, {});
   return bags;
 }
 
 function save(): void {
   try {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, JSON.stringify(bags ?? {}));
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(bags ?? {}));
+    localStorage.setItem(SIZES_KEY, JSON.stringify(sizes));
   } catch { /* storage full or blocked — variety is a nicety, never a requirement */ }
 }
 
 /**
  * One item, never repeating until its pool has been exhausted.
  *
- * `key` names the bag, so pools stay independent — and a pool that GROWS
- * (new content ships) simply gets the new indices in its next shuffle
- * rather than needing any migration.
+ * `key` names the bag, so pools stay independent. A pool that GROWS (new
+ * content ships) adds its new indices to the bag being dealt.
  */
 export function pickFresh<T>(key: string, pool: readonly T[], rng: () => number): T {
   if (pool.length === 0) throw new Error(`pickFresh: empty pool ${key}`);
@@ -51,7 +61,15 @@ export function pickFresh<T>(key: string, pool: readonly T[], rng: () => number)
   // content changes between releases and a stale index would read the wrong
   // line or none at all.
   let bag = (store[key] ?? []).filter((i) => i >= 0 && i < pool.length);
+  // Lines appended since the last deal join the bag in hand, so new content
+  // turns up within days rather than after the whole old pool is used. A bag
+  // saved without a size gives only its undealt indices to go on: everything
+  // above the highest of them is taken as new, which may re-deal a few old
+  // lines from the end of the pool once.
+  const known = sizes[key] ?? (bag.length > 0 ? Math.max(...bag) + 1 : pool.length);
+  for (let i = known; i < pool.length; i += 1) bag.push(i);
   if (bag.length === 0) bag = pool.map((_, i) => i);
+  sizes[key] = pool.length;
   const at = Math.min(Math.floor(rng() * bag.length), bag.length - 1);
   const [index] = bag.splice(at, 1);
   store[key] = bag;
@@ -62,7 +80,16 @@ export function pickFresh<T>(key: string, pool: readonly T[], rng: () => number)
 /** Test seam: forget every bag. */
 export function resetBags(): void {
   bags = {};
+  sizes = {};
   try {
-    if (typeof localStorage !== 'undefined') localStorage.removeItem(STORAGE_KEY);
+    if (typeof localStorage === 'undefined') return;
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(SIZES_KEY);
   } catch { /* nothing to forget */ }
+}
+
+/** Test seam: drop the in-memory copy only, so the next pick re-reads storage. */
+export function resetBagsMemoryOnly(): void {
+  bags = null;
+  sizes = {};
 }

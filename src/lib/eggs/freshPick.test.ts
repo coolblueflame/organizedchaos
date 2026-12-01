@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { pickFresh, resetBags } from './freshPick';
+import { pickFresh, resetBags, resetBagsMemoryOnly } from './freshPick';
 
 beforeEach(() => {
   const store = new Map<string, string>();
@@ -41,6 +41,29 @@ describe('pickFresh', () => {
     const smaller = ['x', 'y'];
     const got = Array.from({ length: 6 }, () => pickFresh('t', smaller, Math.random));
     expect(got.every((g) => smaller.includes(g)), 'only real lines').toBe(true);
+  });
+
+  it('lines added to a pool join the bag being dealt, not the next one', () => {
+    // A pool that grows mid-cycle would otherwise hold its new lines back
+    // until every old one had been used: weeks, for a pool dealt once a day.
+    for (let i = 0; i < 2; i += 1) pickFresh('t', POOL, Math.random);
+    const grown = [...POOL, 'new1', 'new2'];
+    const rest = Array.from({ length: 5 }, () => pickFresh('t', grown, Math.random));
+    expect(rest, 'both new lines arrive before the bag refills').toEqual(
+      expect.arrayContaining(['new1', 'new2']));
+    expect(new Set(rest).size, 'still no repeats inside the cycle').toBe(5);
+  });
+
+  it('a bag saved before sizes were kept still picks up new lines', () => {
+    // Bags saved by an older release carry no size. The undealt indices are
+    // the only evidence; everything above the highest of them is treated as
+    // new, at the cost of possibly re-dealing a few old lines near the end.
+    localStorage.setItem('oc-egg-bags', JSON.stringify({ t: [0, 2] }));
+    resetBagsMemoryOnly();
+    const grown = [...POOL, 'new1'];
+    // Undealt a and c, plus everything above c: d, e (re-dealt) and new1.
+    const rest = Array.from({ length: 5 }, () => pickFresh('t', grown, Math.random));
+    expect([...rest].sort()).toEqual(['a', 'c', 'd', 'e', 'new1']);
   });
 
   it('a one-line pool is simply that line', () => {

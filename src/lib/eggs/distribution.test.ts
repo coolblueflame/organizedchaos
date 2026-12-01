@@ -145,10 +145,12 @@ describe('delight distribution over a realistic day', () => {
       trivia += (kindsByEvent.taskCompleted?.trivia ?? 0)
         + (kindsByEvent.screenVisited?.trivia ?? 0);
     }
-    // Most days, not every day: trivia rides completions only since
-    // 2026-09-02, so five in seven is the measured ceiling.
-    expect(trivia, `${trivia} quizzes in ${DAYS} days — should be most days`)
-      .toBeGreaterThanOrEqual(4);
+    // Raised a touch on 2026-12-01: this seeded week measured five at the
+    // old weight and six now. These days pack their completions into a
+    // quarter hour, so the cooldown caps it; spread across a day the gain is larger
+    // (about 0.9 a day to 1.2).
+    expect(trivia, `${trivia} quizzes in ${DAYS} days, should be nearly every day`)
+      .toBeGreaterThanOrEqual(6);
     expect(trivia, 'but a quiz on every other completion would be a quiz app')
       .toBeLessThanOrEqual(20);
   });

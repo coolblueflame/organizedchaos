@@ -173,9 +173,14 @@ export const REGISTRY: EggDef[] = [
     streams: about five days in seven rather than seven. Raising the weight
     further buys nothing — completions, not the roll, are the ceiling now —
     so it stays here rather than crowding the facts and quips for no gain.
+
+    Raised again to 90 (2026-12-01 ask: "increase the frequency a touch").
+    The sim at 12 completions a day measured 45 at about 0.9 quizzes a day
+    and 90 at about 1.2, taken from the notes rather than from the story or
+    the moments; 120 jumped to about 1.6, more than a touch.
   */
   {
-    id: 'trivia', weight: 45, triggers: ['taskCompleted'],
+    id: 'trivia', weight: 90, triggers: ['taskCompleted'],
     cooldownMs: 2 * HOUR, maxPerDay: 3,
     present: (c) => ({ kind: 'trivia', q: deal('trivia', TRIVIA, c.rng) }),
   },
