@@ -314,10 +314,19 @@ export function averageActiveMs(tasks: Task[]): number | null {
   return Math.round(timed.reduce((a, b) => a + b, 0) / timed.length);
 }
 
-/** "2h 5m" / "45m" / "30s" — short human duration for elapsed times. */
+/**
+ * "2h 5m" / "45m" / "30s": short human duration for elapsed times.
+ * @param ms the duration; negative values read as zero.
+ * @returns seconds below one minute, then minutes, then hours and minutes.
+ */
 export function formatElapsed(ms: number): string {
-  const totalMinutes = Math.round(ms / 60_000);
-  if (totalMinutes < 1) return `${Math.max(1, Math.round(ms / 1000))}s`;
+  // Floored, like a stopwatch: the live card ticks through this, and rounding
+  // made it claim "1m" thirty seconds in and "2m" at a minute and a half.
+  // Rounding to the whole millisecond first keeps float noise from an hours
+  // estimate (0.7h is 2519999.9999999995ms) from flooring "42m" down to "41m".
+  const totalSeconds = Math.max(0, Math.floor(Math.round(ms) / 1000));
+  if (totalSeconds < 60) return `${totalSeconds}s`;
+  const totalMinutes = Math.floor(totalSeconds / 60);
   const hours = Math.floor(totalMinutes / 60);
   const minutes = totalMinutes % 60;
   if (hours === 0) return `${minutes}m`;
@@ -347,12 +356,17 @@ export function estimateOutcome(
   if (task.estimateHours === undefined || task.activeMs === undefined) return null;
   const estMs = task.estimateHours * 3_600_000;
   const deltaMs = task.activeMs - estMs;
+  // The gap is taken between the whole minutes each side DISPLAYS, so the
+  // three numbers add up on screen: 30m05s against 1h reads "30m under",
+  // where the exact gap (29m55s) would floor to "29m".
+  const wholeMinutes = (ms: number) => Math.floor(Math.round(ms) / 60_000);
+  const gapMs = (wholeMinutes(task.activeMs) - wholeMinutes(estMs)) * 60_000;
   const verdict =
     Math.abs(deltaMs) < 60_000
       ? 'right on the estimate'
-      : deltaMs < 0
-        ? `${formatElapsed(-deltaMs)} under the estimate`
-        : `${formatElapsed(deltaMs)} over the estimate`;
+      : gapMs < 0
+        ? `${formatElapsed(-gapMs)} under the estimate`
+        : `${formatElapsed(gapMs)} over the estimate`;
   // formatElapsed for BOTH sides: formatDuration rounds to whole hours,
   // which would turn a 2.5h estimate into '3h' and make the math look wrong.
   return { estimate: formatElapsed(estMs), actual: formatElapsed(task.activeMs), verdict };

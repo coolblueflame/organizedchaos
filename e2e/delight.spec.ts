@@ -124,6 +124,25 @@ test('the bonus draw persists nothing unless accepted', async ({ page }) => {
   await expect(page.getByTestId('generated-header')).toHaveCount(0);
 });
 
+test('a bonus draw that names a length arrives timeboxed', async ({ page }) => {
+  await reset(page, 'selfcare-timed');
+  await page.getByTestId('new-list').click();
+  await page.getByTestId('new-list-input').fill('Pool');
+  await page.getByTestId('new-list-input').press('Enter');
+  await page.getByTestId('new-task').click();
+  await page.getByTestId('task-name-input').fill('regular task');
+  await page.getByTestId('task-collapse').click();
+  await page.getByTestId('back').click();
+
+  // The forced line is the first timed one: "stretch for 60 seconds".
+  await page.getByTestId('big-button').click();
+  await expect(page.getByTestId('draw-selfcare')).toContainText('60 seconds');
+  await expect(page.getByTestId('selfcare-box')).toContainText('1m timebox');
+  await page.getByTestId('selfcare-accept').click();
+  await expect(page.getByTestId('current-task-card')).toContainText('stretch');
+  await expect(page.getByTestId('timebox-running')).toContainText(/^(1:00|0:5\d)/);
+});
+
 test('a note waits to be read instead of expiring on a timer', async ({ page }) => {
   // Reported 2026-07-28: a note vanished while the app was backgrounded, so
   // reopening it to read the thing showed nothing. Notes now wait for the user.

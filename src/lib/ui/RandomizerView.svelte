@@ -33,6 +33,8 @@
   import { SELF_CARE } from '../eggs/content/extras';
   import { pickFresh } from '../eggs/freshPick';
   import { completionCounts } from '../domain/stats';
+  import { durationInText, formatBoxLength } from '../domain/spokenDuration';
+  import { ensureNotificationPermission } from './notify';
   import { priorityRank } from '../domain/types';
   import Glyph from './Glyph.svelte';
   import Linkify from './Linkify.svelte';
@@ -183,13 +185,19 @@
   // pool is calm; NEVER persisted unless explicitly accepted. Once per visit.
   let selfCare = $state<string | null>(null);
   let selfCareOffered = false;
+  /** A length the card's own words name ("for thirty seconds"), boxed on accept. */
+  const selfCareBoxMs = $derived(selfCare ? durationInText(selfCare) : null);
 
   function maybeOfferSelfCare(): void {
     // Automation determinism: silent under webdriver unless explicitly forced.
+    // 'selfcare' deals the first line; 'selfcare-timed' the first that names a length.
     if (typeof navigator !== 'undefined' && navigator.webdriver) {
-      if (localStorage.getItem('OC_EGG_FORCE') !== 'selfcare' || selfCareOffered) return;
+      const forced = localStorage.getItem('OC_EGG_FORCE');
+      if ((forced !== 'selfcare' && forced !== 'selfcare-timed') || selfCareOffered) return;
       selfCareOffered = true;
-      selfCare = SELF_CARE[0]!;
+      selfCare = forced === 'selfcare'
+        ? SELF_CARE[0]!
+        : SELF_CARE.find((line) => durationInText(line) !== null)!;
       return;
     }
     if (selfCareOffered || Math.random() > 0.12) return;
@@ -266,7 +274,13 @@
    *  It lands in the dice's own list, not whichever list was touched last. */
   async function acceptSelfCare() {
     if (!selfCare) return;
-    const task = await app.materializeGeneratedTask(selfCare);
+    const boxMs = selfCareBoxMs;
+    // Before any await, so the permission prompt stays inside the tap's gesture.
+    if (boxMs) ensureNotificationPermission();
+    const task = await app.materializeGeneratedTask(
+      selfCare, undefined, boxMs ? boxMs / 60_000 : undefined,
+    );
+    // acceptTask starts the box the task now carries.
     await app.acceptTask(task.id);
     selfCare = null;
     navigate({ name: 'home' });
@@ -512,6 +526,11 @@
       <p class="tier bonus">✦ bonus roll</p>
       <h2 class="task-name">{selfCare}</h2>
       <p class="list-name">not from your list — just for you. skipping leaves no trace.</p>
+      {#if selfCareBoxMs}
+        <p class="list-name" data-testid="selfcare-box">
+          <Glyph name="timebox" size={11} /> comes with a {formatBoxLength(selfCareBoxMs)} timebox
+        </p>
+      {/if}
     </section>
     <div class="actions">
       <button class="accept" data-testid="selfcare-accept" onclick={acceptSelfCare}>sure — make it my task</button>

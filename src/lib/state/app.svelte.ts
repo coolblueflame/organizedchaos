@@ -1526,15 +1526,25 @@ export class AppStore {
    * whichever list happened to be touched last. The vessel is found or created
    * per category, flagged `generated`, and needs no triage: nobody should be
    * asked to review a task the dice wrote.
+   * @param name the task's name, as the card showed it.
+   * @param category the generated list it belongs in.
+   * @param timeboxMinutes a timebox the task starts on accept; may be fractional
+   *   (thirty seconds is 0.5).
+   * @returns the new task.
    */
-  async materializeGeneratedTask(name: string, category = 'self-care'): Promise<Task> {
+  async materializeGeneratedTask(
+    name: string, category = 'self-care', timeboxMinutes?: number,
+  ): Promise<Task> {
     let list = this.state.lists.find((l) => l.generated === true && l.title === category);
     if (!list) {
       list = await this.repo.createList({ title: category, generated: true });
       this.state.lists.push(list);
     }
     const task = this.addTaskEager(list.id);
-    await this.patchTask(task.id, { name, priority: 'high', needsReview: false });
+    await this.patchTask(task.id, {
+      name, priority: 'high', needsReview: false,
+      ...(timeboxMinutes ? { timeboxMinutes } : {}),
+    });
     return task;
   }
 

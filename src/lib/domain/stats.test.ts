@@ -4,7 +4,7 @@ import {
   formatDurationLong,
   burdenChange, burdenSeries, burdenShift, burdenTasks, completionCounts, completionSeries,
   formatDuration, maxCompletionsInOneDay, onThisDay, shouldRecordBurden, totalEstimateHours, winsList,
-  estimateOutcome, lifetimeCompletions,
+  estimateOutcome, formatElapsed, lifetimeCompletions,
 } from './stats';
 
 const now = new Date('2026-07-15T12:00:00'); // a Wednesday
@@ -344,6 +344,31 @@ function wins(over: Partial<Task>): Task {
   return task({ priority: 'medium', ...over });
 }
 
+describe('formatElapsed', () => {
+  it('counts seconds all the way to 59 before switching to minutes', () => {
+    expect(formatElapsed(0)).toBe('0s');
+    expect(formatElapsed(30_000)).toBe('30s');
+    expect(formatElapsed(59_999)).toBe('59s');
+    expect(formatElapsed(60_000)).toBe('1m');
+  });
+
+  it('floors like a stopwatch instead of rounding up', () => {
+    expect(formatElapsed(89_000)).toBe('1m');
+    expect(formatElapsed(119_999)).toBe('1m');
+    expect(formatElapsed(3_599_999)).toBe('59m');
+    expect(formatElapsed(3_600_000)).toBe('1h');
+    expect(formatElapsed(3_600_000 + 5 * 60_000 + 59_000)).toBe('1h 5m');
+  });
+
+  it('is not pushed under a whole minute by float noise in hour estimates', () => {
+    expect(formatElapsed(0.7 * 3_600_000)).toBe('42m');
+  });
+
+  it('reads a negative duration as zero', () => {
+    expect(formatElapsed(-5_000)).toBe('0s');
+  });
+});
+
 describe('estimateOutcome', () => {
   const t = (estimateHours?: number, activeMs?: number) => ({ estimateHours, activeMs });
 
@@ -357,6 +382,15 @@ describe('estimateOutcome', () => {
     expect(estimateOutcome(t(2, 90 * 60_000))!.verdict).toBe('30m under the estimate');
     expect(estimateOutcome(t(1, 95 * 60_000))!.verdict).toBe('35m over the estimate');
     expect(estimateOutcome(t(1, 3_600_000 + 20_000))!.verdict).toBe('right on the estimate');
+  });
+
+  it('measures the gap between the minutes shown, so the numbers add up', () => {
+    // 30m05s shows as "30m"; against "1h" the gap must read 30m, not 29m55s floored.
+    const under = estimateOutcome(t(1, 30 * 60_000 + 5_000))!;
+    expect(under.actual).toBe('30m');
+    expect(under.verdict).toBe('30m under the estimate');
+    // 1h35m40s shows as "1h 35m"; the gap is 35m, not 35m40s.
+    expect(estimateOutcome(t(1, 95 * 60_000 + 40_000))!.verdict).toBe('35m over the estimate');
   });
 
   it('formats both sides for reading', () => {
