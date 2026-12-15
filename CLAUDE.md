@@ -11,8 +11,11 @@ Read before working:
 - `docs/superpowers/specs/2026-07-26-organized-chaos-design.md`: the original design spec.
 
 ## Working agreement
-- Push straight to `main` (this repo and the data repo `coolblueflame/organizedchaos-data`,
-  which is private and must never be made public).
+- AI use: full use of this repo (read and write code, run the gates, push to `main`, check its
+  CI and Pages). The data repo `coolblueflame/organizedchaos-data` is never read or written
+  without Ben's explicit yes each time; ask first when reading it would help.
+- Push straight to `main`. The data repo `coolblueflame/organizedchaos-data` is private and
+  must never be made public; when Ben okays work there, it also goes straight to `main`.
 - Gates before every push, in order: `npx svelte-check --threshold error`, `npx vitest run`,
   `npm run build` (e2e serves `dist/`), `npx playwright test --workers=2`. After pushing,
   confirm the CI run for the exact full SHA succeeded and the live page serves the same
