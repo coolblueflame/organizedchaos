@@ -92,7 +92,7 @@
     onpointerdown={pressStart} onpointerup={pressRelease} onpointerleave={pressCancel} onpointercancel={pressCancel}
     oncontextmenu={(e) => { if (canEnter) e.preventDefault(); }}>
     <span class="body"><CompanionFigure form={stage[1]} outfit={fit} testIdPrefix="companion-worn" /></span>
-    {#if onFire}<span class="mood">🔥</span>{/if}
+    {#if onFire}<span class="mood" data-testid="companion-mood">🔥</span>{/if}
   </button>
 {/if}
 
@@ -111,7 +111,9 @@
   /* A hold has registered: let go to go inside. */
   .ready .body { transform: scale(1.25); transition: transform 0.12s ease-out; }
   .body { display: inline-block; }
-  .mood { position: absolute; top: -2px; right: -2px; font-size: 0.8rem; }
+  /* Top LEFT: a floating thing the companion wears sits at its top right,
+     and the flame there would cover it. */
+  .mood { position: absolute; top: -2px; left: -2px; font-size: 0.8rem; }
   .wiggle .body { animation: wiggle 2.4s ease-in-out infinite; }
   @keyframes wiggle {
     0%, 78%, 100% { transform: rotate(0); }

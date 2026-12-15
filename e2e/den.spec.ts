@@ -73,6 +73,22 @@ async function holdCompanion(page: Page, ms: number) {
   await page.mouse.up();
 }
 
+test('a streak flame and a floating thing worn on Home sit apart, not on top of each other', async ({ page }) => {
+  const today = new Date().toISOString().slice(0, 10);
+  await seedLibrary(page, 250, {
+    streakDays: 5, lastCompletionDay: today,
+    marks: { 'mail:den': 1, 'den:welcomed': 1, 'wear:float:balloon': Date.now() },
+  });
+  const flame = page.getByTestId('companion-mood');
+  const float = page.getByTestId('companion-worn-float');
+  await expect(flame).toBeVisible();
+  await expect(float).toHaveText('🎈');
+  const a = (await flame.boundingBox())!;
+  const b = (await float.boundingBox())!;
+  const overlap = a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+  expect(overlap, `flame ${JSON.stringify(a)} overlaps floating thing ${JSON.stringify(b)}`).toBe(false);
+});
+
 test('below the dragon rung there is no letter, no door and no way in', async ({ page }) => {
   await seedLibrary(page, 249);
   await expect(page.getByTestId('companion')).toBeVisible();
