@@ -12,9 +12,9 @@
   import { navigate } from './router.svelte';
   import {
     groupByDate, groupCustom, groupByPriority, groupByTag, subSortGroups,
-    SUB_SORT_LABELS, type SubSort,
+    SUB_SORT_LABELS,
   } from '../domain/views';
-  import type { SortMode } from '../domain/types';
+  import type { SortMode, SubSort } from '../domain/types';
   import GroupedTasks from './GroupedTasks.svelte';
   import { closeOnOutsideOrEscape } from './dismiss';
   import { revealOnApproach } from './lazyReveal';
@@ -115,11 +115,12 @@
     return groupByPriority(listTasks, app.state.settings, now);
   });
 
-  let subSort = $state<SubSort>('smart');
+  const subSort = $derived<SubSort>(list?.subSort ?? 'smart');
   const SUB_CYCLE: SubSort[] = ['smart', 'alpha', 'created', 'newest'];
-  const cycleSubSort = () => {
-    subSort = SUB_CYCLE[(SUB_CYCLE.indexOf(subSort) + 1) % SUB_CYCLE.length]!;
-  };
+  async function cycleSubSort() {
+    if (!list) return;
+    await app.setListSubSort(list.id, SUB_CYCLE[(SUB_CYCLE.indexOf(subSort) + 1) % SUB_CYCLE.length]!);
+  }
   const sortedGroups = $derived(
     list?.sortMode === 'custom' ? groups : subSortGroups(groups, subSort),
   );

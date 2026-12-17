@@ -283,6 +283,19 @@ describe('AppStore', () => {
     expect(disk.lists[0]!.sortMode).toBe('date');
   });
 
+  it('setListSubSort is kept per list, and shows before the save lands', async () => {
+    const a = await store.addList('Chores');
+    const b = await store.addList('Errands');
+    const saving = store.setListSubSort(a.id, 'alpha');
+    expect(store.state.lists.find((l) => l.id === a.id)!.subSort, 'a quick second tap starts from here').toBe('alpha');
+    await saving;
+    const onDisk = async (id: string) => (await persisted()).lists.find((l) => l.id === id)!.subSort;
+    expect(await onDisk(a.id)).toBe('alpha');
+    expect(await onDisk(b.id), 'the other list keeps its own').toBeUndefined();
+    await store.setListSubSort(a.id, 'smart');
+    expect(await onDisk(a.id), 'smart is the absence of a choice').toBeUndefined();
+  });
+
   it('addTask creates a blank medium task in the list', async () => {
     const list = await store.addList('Chores');
     const task = await store.addTask(list.id);
@@ -887,6 +900,22 @@ describe('AppStore', () => {
     expect(after.estimateHours).toBe(2);
     expect(after.order).toBe(5);
     expect(after.tagIds).toContain(appTag.id);
+  });
+
+  it('importThings: a newer Things edit to a list keeps its lock and its sorting', async () => {
+    const base = { tags: [], tasks: [], templates: [], review: [],
+      counts: { lists: 1, tags: 0, openTasks: 0, completedTasks: 0, templates: 0 } };
+    const row = { id: 'TP1', thingsUuid: 'TP1', title: 'Garden', sortMode: 'priority' as const, createdAt: 100, updatedAt: 100, deleted: false };
+    await store.importThings({ ...base, lists: [row] });
+    const list = store.state.lists[0]!;
+    await store.setListLocked(list.id, true);
+    await store.setListSort(list.id, 'date');
+    await store.setListSubSort(list.id, 'newest');
+
+    const newer = store.state.lists[0]!.updatedAt + 10_000;
+    await store.importThings({ ...base, lists: [{ ...row, title: 'Garden RENAMED', updatedAt: newer }] });
+    expect(store.state.lists[0]).toMatchObject(
+      { title: 'Garden RENAMED', locked: true, sortMode: 'date', subSort: 'newest' });
   });
 
   it('importThings: refuses to run two imports concurrently', async () => {

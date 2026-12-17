@@ -253,6 +253,31 @@ test('per-list sort mode is remembered', async ({ page }) => {
   await expect(page.getByTestId('list-sort')).toContainText('date');
 });
 
+test('the order within groups is remembered per list, across a restart', async ({ page }) => {
+  await makeList(page, 'Sorty');
+  for (const name of ['zebra', 'apple']) {
+    await page.getByTestId('new-task').click();
+    await page.getByTestId('task-name-input').fill(name);
+    await page.getByTestId('task-collapse').last().click();
+  }
+  const rows = page.getByTestId(/^task-row-/);
+  await expect(rows).toHaveText([/zebra/, /apple/]);
+  await page.getByTestId('list-subsort').click();
+  await expect(page.getByTestId('list-subsort')).toContainText('a–z');
+  await expect(rows).toHaveText([/apple/, /zebra/]);
+  await page.getByTestId('back').click();
+
+  // Another list starts from its own default and leaves the first one alone.
+  await makeList(page, 'Other');
+  await expect(page.getByTestId('list-subsort')).toContainText('smart');
+  await page.getByTestId('back').click();
+
+  await page.reload();
+  await page.getByTestId(/^list-row-/).filter({ hasText: 'Sorty' }).click();
+  await expect(page.getByTestId('list-subsort')).toContainText('a–z');
+  await expect(rows).toHaveText([/apple/, /zebra/]);
+});
+
 test('copies today\'s wins as a dash-bulleted list', async ({ page, context, browserName }) => {
   test.skip(browserName !== 'chromium', 'clipboard permissions are chromium-only here');
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);

@@ -20,6 +20,9 @@ export function priorityRank(p: Priority): number {
 
 export type SortMode = 'priority' | 'date' | 'tag' | 'custom';
 
+/** How tasks are ordered WITHIN a group (the group order itself is fixed). */
+export type SubSort = 'smart' | 'alpha' | 'created' | 'newest';
+
 interface Base {
   id: string;
   createdAt: number;
@@ -71,6 +74,8 @@ export interface List extends Base {
   locked?: boolean;
   /** Last sort mode used in this list's view (spec §6: remembered per list). */
   sortMode: SortMode;
+  /** Last order used within this list's groups; absent = 'smart'. */
+  subSort?: SubSort;
   /**
    * Optional local-time window ('HH:MM') during which the randomizer may draw
    * from this list; may wrap past midnight. Both must be set to take effect.

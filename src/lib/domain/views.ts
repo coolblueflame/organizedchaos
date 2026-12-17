@@ -4,12 +4,11 @@
  */
 import { effectivePriority } from './priority';
 import { appDayKey, daysUntilDeadline } from './time';
-import { PRIORITIES, priorityRank, type Priority, type Settings, type Tag, type Task } from './types';
+import {
+  PRIORITIES, priorityRank, type Priority, type Settings, type SubSort, type Tag, type Task,
+} from './types';
 
 export interface TaskGroup { key: string; label: string; tasks: Task[] }
-
-/** How tasks are ordered WITHIN a group (the group order itself is fixed). */
-export type SubSort = 'smart' | 'alpha' | 'created' | 'newest';
 
 export const SUB_SORT_LABELS: Record<SubSort, string> = {
   smart: 'smart',

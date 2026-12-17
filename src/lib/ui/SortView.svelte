@@ -7,9 +7,9 @@
   import { app } from '../state/app.svelte';
   import { navigate } from './router.svelte';
   import {
-    groupByDate, groupByPriority, groupByTag, subSortGroups,
-    SUB_SORT_LABELS, type SubSort,
+    groupByDate, groupByPriority, groupByTag, subSortGroups, SUB_SORT_LABELS,
   } from '../domain/views';
+  import type { SubSort } from '../domain/types';
   import GroupedTasks from './GroupedTasks.svelte';
   import { withoutArchived } from '../domain/archive';
   import { withoutLocked } from '../domain/lock';

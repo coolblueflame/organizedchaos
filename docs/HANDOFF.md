@@ -27,20 +27,22 @@ or Claude account.
 3. `npm ci` (CI uses Node 22; Node 26 also works locally).
 4. `npx playwright install chromium webkit` (the e2e suite runs Chromium and WebKit as
    iPhone 15).
-5. Run the gates once to confirm a clean baseline (see `CLAUDE.md`). Expected at the state
-   below: 824 unit tests, 307 e2e passed (plus skips).
+5. Run the gates once to confirm a clean baseline (see `CLAUDE.md`): no failures, on macOS or
+   Windows.
 6. Only when the alarm Worker needs a deploy: `cd tools/alarm-worker && npm ci && npx wrangler
    login`, then `npx wrangler deploy --name organizedchaos-alarms`. Ben runs this on his
    Cloudflare account.
 7. Only when working on the data repo's workflows: clone it over SSH (the app's token can't
    write workflow files).
 
-## Current state (2026-12-12)
+## Current state (2026-12-17)
 
-- `main` at `cae2902` plus this docs commit: CI green, live bundle `index-COGVRdcN.js` matches
-  the local build. Full gates: 824 unit tests, 307 e2e (Chromium + WebKit iPhone 15).
-- No open branches, stashes, worktrees or unpushed commits.
+- Development moved to Windows; the full gates pass there (Chromium + WebKit iPhone 15).
 - Latest work (all at Ben's request):
+  - 2026-12-17: the order within a list's groups is remembered per list and synced, like its main
+    sort. Fixed on the way: a repeat's schedule could be lost if the app closed right after the
+    tick; the first letters of a new task could vanish on a busy phone; a Things re-import could
+    drop a list's lock.
   - 2026-12-10: the elapsed readout counts seconds up to 59s, then floors minutes like a
     stopwatch (the estimate verdict compares the minutes shown, so the numbers add up);
     self-care bonus draws that name a length arrive with that timebox.
@@ -76,7 +78,7 @@ Paused:
 Noted, not changed:
 - `runSpawnSweep` drops a sweep requested while one is in flight instead of coalescing it.
   Self-heals on the next trigger.
-- Per-list UI state (completed shelf open, sub-sort) survives follow-the-move list switches.
+- Per-list UI state (completed shelf open) survives follow-the-move list switches.
 
 ## Claude's notes
 

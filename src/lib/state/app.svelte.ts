@@ -5,7 +5,7 @@
  */
 import {
   DEFAULT_SETTINGS,
-  type List, type RecurrenceMode, type RecurrenceTemplate, type SortMode, type Tag, type Task,
+  type List, type RecurrenceMode, type RecurrenceTemplate, type SortMode, type SubSort, type Tag, type Task,
 } from '../domain/types';
 import { appDayKey, dateKey, nextRolloverTs } from '../domain/time';
 import { skipKind } from '../domain/skip';
@@ -709,6 +709,16 @@ export class AppStore {
 
   async setListSort(id: string, sortMode: SortMode): Promise<void> {
     await this.patchList(id, { sortMode });
+  }
+
+  /** Remember how this list orders tasks within its groups. */
+  async setListSubSort(id: string, subSort: SubSort): Promise<void> {
+    const patch = { subSort: subSort === 'smart' ? undefined : subSort };
+    // Shown before the save lands: the button steps on from the current value,
+    // so a quick second tap would otherwise repeat the first one's step.
+    const list = this.state.lists.find((l) => l.id === id);
+    if (list) Object.assign(list, patch);
+    await this.patchList(id, patch);
   }
 
   /** Whole-list edit from the settings sheet (name, group, deadline, hours). */
@@ -2292,8 +2302,9 @@ export class AppStore {
     snap.lists = upsert(snap.lists, mapped.lists, undefined, (prior, next) => ({
       ...next,
       // Everything a list learns in-app: layout, schedule, curation.
-      sortMode: prior.sortMode, order: prior.order, archived: prior.archived,
-      generated: prior.generated, activeFrom: prior.activeFrom, activeTo: prior.activeTo,
+      sortMode: prior.sortMode, subSort: prior.subSort, order: prior.order, archived: prior.archived,
+      locked: prior.locked, generated: prior.generated,
+      activeFrom: prior.activeFrom, activeTo: prior.activeTo,
       hours: prior.hours, deadline: prior.deadline,
       urgentOverridesHours: prior.urgentOverridesHours, editedAt: prior.editedAt,
     }));
