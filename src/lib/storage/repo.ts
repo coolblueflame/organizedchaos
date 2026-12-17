@@ -233,6 +233,28 @@ export class Repo {
   updateTemplate(id: string, patch: Partial<RecurrenceTemplate>) { return this.patchRow(this.db.templates, id, patch); }
 
   /**
+   * Save a finished task together with what finishing it changes on its
+   * recurrence rule.
+   *
+   * @param lesson The rule and its patch, when the task came from one.
+   */
+  async completeTask(
+    id: string,
+    patch: Partial<Task>,
+    lesson?: { id: string; patch: Partial<RecurrenceTemplate> },
+  ): Promise<void> {
+    if (!lesson) return this.updateTask(id, patch);
+    await this.taskPersisted(id);
+    // One transaction: an app closed between two would keep a finished task
+    // beside an unarmed rule, which the next open's heal reads as dormant and
+    // brings back at the next rollover instead of when the interval says.
+    await this.db.transaction('rw', this.db.tasks, this.db.templates, async () => {
+      await this.patchRow(this.db.tasks, id, patch);
+      await this.patchRow(this.db.templates, lesson.id, lesson.patch);
+    });
+  }
+
+  /**
    * Arm a template's next spawn, but only while it has none — the decision
    * and the write happen in one transaction, so a value written in between
    * survives. Returns whether it wrote.

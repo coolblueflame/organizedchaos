@@ -104,7 +104,9 @@ Someday is the lowest tier, drawn only when everything above is empty.
   sweep self-heals dormant templates to the next rollover (deleting a rule's copy means "not
   today", not "regrow now"). Arming-if-unarmed is decided and written in one transaction
   (`armTemplateIfUnarmed`); a sweep in the mirror-patch gap once re-armed a 3-day rule for
-  tomorrow.
+  tomorrow. Finishing a copy saves the task and its rule's next spawn in one transaction
+  (`Repo.completeTask`): as two writes, an app closed in between brought an N-day rule back the
+  next morning.
 - Spawn ids are deterministic (`spawnId(tplId, dueAt)`), so two devices sweeping at the same
   rollover mint the same row and the merge collapses them.
 - Peppered (chance) rules are drawn only by their chance, never in tiers, except when they're
@@ -243,6 +245,11 @@ a locked list's task regardless of session state, since they render on the lock 
   different code paths; dispatch touch-type PointerEvents (bubbling) on the element.
 - CI gates Chromium; `layout.spec` is WebKit-only (iPhone 15, zero safe-area insets), so 320px
   regressions need a local WebKit run. Playwright WebKit isn't real Safari for date inputs.
+- Playwright's WebKit on Windows has no `time` input (it falls back to a text box), so a fill can
+  append instead of replace: set ritual times with `setRitualTimes` (`e2e/ritualTimes.ts`), which
+  also asserts the values. The Windows clipboard returns CRLF for every line break.
+- A row leaving the screen means the mirror changed, not that the save landed. Before a `reload()`
+  that depends on it, poll IndexedDB for the write.
 - Test seams: `localStorage.OC_EGG_FORCE=<id>` (one-shot; delight is silent under webdriver
   otherwise; `selfcare` / `selfcare-timed` force a bonus draw), `OC_MOMENT`, `OC_SEASON`,
   `OC_SPARKLE`, `OC_DUEL_DICE`, `window.__ocTickClock()`, `window.__ocBurstsEmitted()`.
@@ -275,7 +282,8 @@ a locked list's task regardless of session state, since they render on the lock 
 - Assume shipped work is device-verified good unless he reports otherwise; silence is success.
   His field reports preempt queued work.
 - Ask before building anything that changes how he uses the app.
-- Push straight to `main` in this repo and the data repo.
+- Push straight to `main` in this repo. The data repo is read or written only with his explicit
+  yes each time (see `CLAUDE.md`).
 - Don't touch the Things import's recurrence mapping (it drops every-N-weeks intervals): he has
   hand-tuned everything since import and doesn't want a re-import altering tasks.
 - The native app wrapper is ruled out (it would break Web Push and the deploy rhythm).

@@ -46,10 +46,14 @@ test('opening a named task does not grab focus on touch, but does with a mouse',
     await input.click();
     await expect(input).toBeFocused();
     // …and that deliberate tap selects the name, so retyping replaces it.
-    const selected = await input.evaluate(
+    const selected = () => input.evaluate(
       (el: HTMLInputElement) => el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0),
     );
-    expect(selected).toBe('existing task');
+    // The app selects a moment AFTER focus, so the end of the tap cannot undo
+    // it: wait for that, then check that nothing collapses it afterwards.
+    await expect.poll(selected).toBe('existing task');
+    await page.waitForTimeout(300);
+    expect(await selected(), 'the selection outlives the tap').toBe('existing task');
   } else {
     expect(focused).toBe(true);
   }

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { setRitualTimes } from './ritualTimes';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('./');
@@ -181,11 +182,11 @@ test("a ritual's checkbox lets go after completing — and after an undo", async
   await page.getByTestId('new-task').click();
   await page.getByTestId('task-name-input').fill('eat lunch');
   await page.getByTestId('task-ritual-row').click();
-  await page.getByTestId('ritual-from').fill('00:00');
-  await page.getByTestId('ritual-to').fill('23:59');
+  await setRitualTimes(page, '00:00', '23:59');
   await page.getByTestId('ritual-save').click();
   await page.getByTestId('task-collapse').click();
   const id = await firstTaskId(page);
+  await expect(page.getByTestId(`ritual-mark-${id}`), 'due before anything is ticked').toHaveClass(/ritual-due/);
 
   // A ritual's row NEVER leaves the list on completion — it has to exist
   // tomorrow — so this is the one place the checkbox outlives its own tick.
@@ -275,10 +276,22 @@ test('copies today\'s wins as a dash-bulleted list', async ({ page, context, bro
   await page.getByTestId('completed-link').click();
   await expect(page.getByTestId('copy-wins')).toContainText('2 wins');
 
+  // What the app hands over, recorded on its way to the real clipboard.
+  await page.evaluate(() => {
+    const real = navigator.clipboard.writeText.bind(navigator.clipboard);
+    navigator.clipboard.writeText = (text: string) => {
+      (window as unknown as { __handedOver: string }).__handedOver = text;
+      return real(text);
+    };
+  });
   await page.getByTestId('copy-wins').click();
   await expect(page.getByTestId('copy-wins')).toContainText('copied');
+  const handedOver = await page.evaluate(() => (window as unknown as { __handedOver: string }).__handedOver);
+  expect(handedOver, 'the app writes plain newlines').toBe('- Mow the lawn\n- Book dentist');
+  // And it really landed. The Windows clipboard stores every line break as
+  // CRLF, whatever it was given, so only the break's spelling is let go here.
   const clip = await page.evaluate(() => navigator.clipboard.readText());
-  expect(clip).toBe('- Mow the lawn\n- Book dentist');
+  expect(clip.replaceAll('\r\n', '\n')).toBe('- Mow the lawn\n- Book dentist');
 });
 
 test('offers nothing to copy on a day with no completions', async ({ page }) => {

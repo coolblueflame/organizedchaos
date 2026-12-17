@@ -29,12 +29,23 @@ test('after-completion task respawns after the interval (clock time-travel)', as
   const id = (await row.getAttribute('data-testid'))!.replace('task-row-', '');
   await page.getByTestId(`task-check-${id}`).click();
   await expect(page.getByTestId(/^task-row-/)).toHaveCount(0);
+  // The row leaves the screen before the save lands. Wait for the finished
+  // task on disk and for nothing more: from here the app may close at any
+  // moment, and the repeat has to be scheduled already.
+  await expect.poll(() => page.evaluate((taskId) => new Promise<boolean>((resolve) => {
+    const open = indexedDB.open('organizedchaos');
+    open.onsuccess = () => {
+      const req = open.result.transaction('tasks').objectStore('tasks').get(taskId);
+      req.onsuccess = () => { open.result.close(); resolve(req.result?.completedAt !== undefined); };
+    };
+  }), id), { intervals: [5] }).toBe(true);
 
   // Four days later, reopening the app resurrects it via the init sweep.
   await page.clock.install({ time: Date.now() + 4 * 86_400_000 });
   await page.reload();
   await page.getByTestId('new-task').waitFor();
   await expect(page.getByTestId(/^task-row-/).first()).toContainText('water plants');
+  await expect(page.getByTestId(`task-row-${id}`), 'a fresh copy, not the finished one').toHaveCount(0);
 });
 
 test('recurring screen lists, pauses, and deletes templates', async ({ page }) => {

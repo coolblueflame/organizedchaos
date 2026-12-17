@@ -1222,6 +1222,51 @@ export class AppStore {
   }
 
   /**
+   * What finishing a copy changes on its recurrence rule: a tracked stretch
+   * joins the rolling average, and a running rule arms its next copy, counted
+   * from now.
+   *
+   * @param recurrenceId The finished task's rule, if it has one.
+   * @param tracked Milliseconds of tracked work, undefined when none counted.
+   * @returns The rule's id and patch, or undefined when nothing changes.
+   */
+  private completionLesson(
+    recurrenceId: string | undefined, tracked: number | undefined,
+  ): { id: string; patch: Partial<RecurrenceTemplate> } | undefined {
+    const tpl = recurrenceId
+      ? this.state.templates.find((t) => t.id === recurrenceId && !t.deleted)
+      : undefined;
+    if (!tpl) return undefined;
+    const patch: Partial<RecurrenceTemplate> = {};
+    if (tracked !== undefined && tracked > 0) {
+      const n = tpl.completedInstances ?? 0;
+      const mean = tpl.avgActiveMs ?? 0;
+      patch.avgActiveMs = Math.round((mean * n + tracked) / (n + 1));
+      patch.completedInstances = n + 1;
+    }
+    if (!tpl.paused) {
+      const next = scheduleAfterCompletion(tpl, new Date(), this.state.settings.rolloverHour);
+      if (next !== null) patch.nextSpawnAt = next;
+      // Peppered: completion resets the climb, on the synced row so every
+      // device sees base chance again.
+      if (tpl.mode.kind === 'chance') patch.chanceRolls = 0;
+    }
+    return Object.keys(patch).length > 0 ? { id: tpl.id, patch } : undefined;
+  }
+
+  /** Mark a task finished and teach its rule, in the mirror at once and on disk as one write. */
+  private async finishTask(
+    id: string, patch: Partial<Task>, lesson: ReturnType<AppStore['completionLesson']>,
+  ): Promise<void> {
+    const task = this.state.tasks.find((t) => t.id === id);
+    if (task) Object.assign(task, patch, { updatedAt: Date.now() });
+    const tpl = lesson ? this.state.templates.find((t) => t.id === lesson.id) : undefined;
+    if (tpl && lesson) Object.assign(tpl, lesson.patch, { updatedAt: Date.now() });
+    await this.repo.completeTask(id, patch, lesson);
+    this.requestSync();
+  }
+
+  /**
    * `bulk` marks a completion that is one item in a multi-select sweep. It
    * suppresses the auto-select draw: rolling a fresh task in the middle of a
    * batch picks from tasks the batch is still working through, leaves an
@@ -1269,7 +1314,7 @@ export class AppStore {
 
     // Register the undo BEFORE the mutation, not after it.
     //
-    // patchTask updates the in-memory mirror SYNCHRONOUSLY and only then awaits
+    // finishTask updates the in-memory mirror SYNCHRONOUSLY and only then awaits
     // the IndexedDB write, so the row leaves the screen the instant the patch
     // is applied — while the write is still in flight. Arming the undo after
     // that await therefore still left a window where the task had visibly
@@ -1285,6 +1330,14 @@ export class AppStore {
     // Estimate vs. reality, splashed at the moment it can teach something.
     const outcome = task ? estimateOutcome({ estimateHours: task.estimateHours, activeMs: tracked }) : null;
     const timingNote = outcome ? ` · ${outcome.actual} — ${outcome.verdict}` : '';
+    /** The task's half of the completion, shared with the redo. */
+    const finished: Partial<Task> = {
+      completedAt: finishedAt,
+      inProgress: false,
+      startedAt: undefined,
+      timeboxEndsAt: undefined,
+      ...(tracked && tracked > 0 ? { activeMs: tracked } : {}),
+    };
     this.pushUndo(`Completed "${before?.name || 'task'}"${freedNote}${timingNote}`, async () => {
       // Put the clock back too, or an undone completion silently forgets how
       // long the task had already been running.
@@ -1311,45 +1364,16 @@ export class AppStore {
         this.state.currentTask = priorCurrent;
       }
     }, async () => {
-      // Redo = the same state changes the completion made, re-derived from
-      // the captured snapshot (the undo restored the priors, so the teaching
-      // formulas below start from exactly where they started the first time).
-      await this.patchTask(id, {
-        completedAt: finishedAt,
-        inProgress: false,
-        startedAt: undefined,
-        timeboxEndsAt: undefined,
-        ...(tracked && tracked > 0 ? { activeMs: tracked } : {}),
-      });
-      if (before?.recurrenceId) {
-        const tpl = this.state.templates.find((t) => t.id === before.recurrenceId && !t.deleted);
-        if (tpl) {
-          const teach: Partial<RecurrenceTemplate> = {};
-          if (tracked !== undefined && tracked > 0) {
-            const n = tpl.completedInstances ?? 0;
-            const mean = tpl.avgActiveMs ?? 0;
-            teach.avgActiveMs = Math.round((mean * n + tracked) / (n + 1));
-            teach.completedInstances = n + 1;
-          }
-          // Re-armed from NOW, not the original moment: "come back X after
-          // done" counts from when the task most recently became done.
-          if (!tpl.paused) {
-            const next = scheduleAfterCompletion(tpl, new Date(), this.state.settings.rolloverHour);
-            if (next !== null) teach.nextSpawnAt = next;
-          }
-          if (Object.keys(teach).length > 0) await this.updateRecurring(tpl.id, teach);
-        }
-      }
+      // Redo = the same state changes the completion made. The lesson is
+      // derived afresh: the undo restored the priors, so the average starts
+      // where it started the first time, and the rule re-arms from NOW, since
+      // "come back X after done" counts from when the task most recently
+      // became done.
+      await this.finishTask(id, finished, this.completionLesson(before?.recurrenceId, tracked));
       if (wasCurrent) await this.clearCurrent();
     });
 
-    await this.patchTask(id, {
-      completedAt: finishedAt,
-      inProgress: false,
-      startedAt: undefined,
-      timeboxEndsAt: undefined,
-      ...(tracked && tracked > 0 ? { activeMs: tracked } : {}),
-    });
+    await this.finishTask(id, finished, this.completionLesson(before?.recurrenceId, tracked));
 
     if (freed.length > 0) {
       // Reported first, so freeing blocked work is the headline and the
@@ -1360,39 +1384,19 @@ export class AppStore {
     this.fireEgg('taskCompleted');
     if (task) this.noteFinishingDiscoveries(task, tracked, finishedAt);
 
-    // Feed the recurring template's rolling average of how long it really takes.
-    if (before?.recurrenceId && tracked !== undefined) {
-      const tpl = this.state.templates.find((t) => t.id === before.recurrenceId && !t.deleted);
-      const elapsed = tracked;
-      if (tpl && elapsed > 0) {
-        const n = tpl.completedInstances ?? 0;
-        const mean = tpl.avgActiveMs ?? 0;
-        await this.updateRecurring(tpl.id, {
-          avgActiveMs: Math.round((mean * n + elapsed) / (n + 1)),
-          completedInstances: n + 1,
-        });
-      }
-    }
     if (wasCurrent) await this.clearCurrent();
-    // Arm after-completion recurrence: "come back X after done" (spec §5).
     const tpl = task?.recurrenceId
       ? this.state.templates.find((t) => t.id === task.recurrenceId && !t.deleted && !t.paused)
       : undefined;
-    if (tpl) {
-      const next = scheduleAfterCompletion(tpl, new Date(), this.state.settings.rolloverHour);
-      if (next !== null) await this.updateRecurring(tpl.id, { nextSpawnAt: next });
-      if (tpl.mode.kind === 'chance') {
-        // Peppered: completion resets the climb (on the synced row, so every
-        // device sees base chance again), and the task returns to the pool
-        // NOW (the arm above is for this very moment — sweep it in).
-        // Honest limit: undoing this completion leaves the fresh copy too
-        // (skip-if-open stops further spawns; the deterministic spawn id
-        // means at most one extra row, deletable) — accepted trade for the
-        // mechanic's whole point being immediacy (2026-08-20 ask).
-        await this.updateRecurring(tpl.id, { chanceRolls: 0 });
-        this.grantUnlockAndShow('spice-rack');
-        void this.runSpawnSweep();
-      }
+    if (tpl?.mode.kind === 'chance') {
+      // Peppered: the task returns to the pool NOW (completionLesson armed it
+      // for this very moment — sweep it in).
+      // Honest limit: undoing this completion leaves the fresh copy too
+      // (skip-if-open stops further spawns; the deterministic spawn id
+      // means at most one extra row, deletable) — accepted trade for the
+      // mechanic's whole point being immediacy (2026-08-20 ask).
+      this.grantUnlockAndShow('spice-rack');
+      void this.runSpawnSweep();
     }
     // Auto-select (2026-07-26 request): finishing THE current task rolls the next one.
     if (wasCurrent && !opts.bulk && this.state.settings.autoSelectNext) await this.drawNext();

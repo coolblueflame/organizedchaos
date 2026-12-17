@@ -1608,6 +1608,44 @@ describe('"days after done" and the rollover', () => {
   });
 });
 
+describe('a completion interrupted mid-write', () => {
+  it('never leaves a finished task on disk with its repeat still unarmed', async () => {
+    /*
+      An app closed right after the tick keeps only what reached the disk. A
+      finished task beside an unarmed rule reads as dormant on the next open,
+      and the heal brings it back at the next rollover instead of in N days.
+      So the first disk state that shows the task done must show the rule
+      armed as well.
+    */
+    vi.setSystemTime(new Date('2026-09-29T10:00:00'));
+    const list = await store.addList('Chores');
+    const a = await store.addTask(list.id);
+    const tpl = await store.createRecurring(a.id, { kind: 'afterCompletion', interval: 3, unit: 'days' });
+
+    const db = openDb(dbName);
+    const look = () => db.transaction('r', db.tasks, db.templates, async () => ({
+      task: await db.tasks.get(a.id), rule: await db.templates.get(tpl.id),
+    }));
+    expect((await look()).rule!.nextSpawnAt, 'unarmed while its copy is open').toBeUndefined();
+
+    const completing = store.completeTask(a.id);
+    let disk = await look();
+    while (disk.task!.completedAt === undefined) disk = await look();
+    expect(disk.rule!.nextSpawnAt).toBe(new Date('2026-10-02T04:00:00').getTime());
+    await completing;
+  });
+
+  it('a heal never replaces a value that is already armed', async () => {
+    const list = await store.addList('Chores');
+    const a = await store.addTask(list.id);
+    const tpl = await store.createRecurring(a.id, { kind: 'afterCompletion', interval: 3, unit: 'days' });
+    const repo = new Repo(openDb(dbName));
+    expect(await repo.armTemplateIfUnarmed(tpl.id, 1000), 'arms an unarmed rule').toBe(true);
+    expect(await repo.armTemplateIfUnarmed(tpl.id, 2000)).toBe(false);
+    expect((await persisted()).templates[0]!.nextSpawnAt).toBe(1000);
+  });
+});
+
 describe('a sweep landing on a completion that is still writing', () => {
   it('leaves the rule armed for the day the completion earned, not the next rollover', async () => {
     /*
@@ -1615,28 +1653,27 @@ describe('a sweep landing on a completion that is still writing', () => {
       sweep's heal, finding a rule with nothing armed, reaches for the NEXT
       rollover instead. The two disagree for any interval past a day, and the
       heal writing second used to win — a rule set to come back in three days
-      would quietly return tomorrow. The mirror is patched after the write
-      lands, so "nothing armed" is exactly what a sweep sees in that window.
+      would quietly return tomorrow.
     */
     vi.setSystemTime(new Date('2026-09-29T10:00:00'));
     const list = await store.addList('Chores');
     const a = await store.addTask(list.id);
     const tpl = await store.createRecurring(a.id, { kind: 'afterCompletion', interval: 3, unit: 'days' });
 
-    // Hold the mirror patch open once the write itself has landed: that gap
-    // is the race, and it is the store's own ordering, not an invention.
+    // Hold the completion open once its write has landed, so the sweep runs
+    // in the gap between the disk knowing and the completion returning.
     const repo = (store as unknown as { repo: Repo }).repo;
-    const real = repo.updateTemplate.bind(repo);
-    let held = 0;
-    const slow = vi.spyOn(repo, 'updateTemplate').mockImplementation(async (id, patch) => {
-      await real(id, patch);
-      if (held++ === 0) await new Promise((r) => setTimeout(r, 40));
+    const real = repo.completeTask.bind(repo);
+    const slow = vi.spyOn(repo, 'completeTask').mockImplementation(async (...args) => {
+      await real(...args);
+      await new Promise((r) => setTimeout(r, 40));
     });
 
     const completing = store.completeTask(a.id);
     await new Promise((r) => setTimeout(r, 20)); // inside the window
     await store.runSpawnSweep(new Date());
     await completing;
+    expect(slow, 'the completion really went through the held write').toHaveBeenCalledTimes(1);
     slow.mockRestore();
 
     const onDisk = (await persisted()).templates.find((t) => t.id === tpl.id)!;

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { setRitualTimes } from './ritualTimes';
 
 test.beforeEach(async ({ page }) => {
   await page.goto('./');
@@ -156,8 +157,7 @@ test('a locked list keeps its names out of the recurring, rituals and blocker su
   await page.getByTestId('new-task').click();
   await page.getByTestId('task-name-input').fill('the secret daily thing');
   await page.getByTestId('task-ritual-row').click();
-  await page.getByTestId('ritual-from').fill('00:00');
-  await page.getByTestId('ritual-to').fill('23:59');
+  await setRitualTimes(page, '00:00', '23:59');
   await page.getByTestId('ritual-save').click();
   await page.getByTestId('task-collapse').last().click();
   await page.getByTestId('back').click();
