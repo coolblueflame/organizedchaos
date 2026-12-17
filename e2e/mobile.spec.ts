@@ -81,6 +81,23 @@ test('rapid entry still focuses the new row on touch', async ({ page }) => {
   await expect(page.getByText('second', { exact: true })).toBeVisible();
 });
 
+test('letters typed into a new row survive a busy phone', async ({ page }) => {
+  // A phone catching up on a big list runs its timers late. Anything a new row
+  // postpones past its focus then lands between two letters, and a postponed
+  // select-all makes the next letter replace every one before it.
+  await reset(page);
+  await makeListWithTask(page, 'Busy', 'first');
+  await page.evaluate(() => {
+    const real = window.setTimeout.bind(window);
+    window.setTimeout = ((fn: () => void, ms = 0, ...rest: unknown[]) =>
+      real(fn, ms === 0 ? 200 : ms, ...rest)) as typeof window.setTimeout;
+  });
+
+  await page.getByTestId('new-task').click();
+  await page.keyboard.type('second', { delay: 70 });
+  await expect(page.getByTestId('task-name-input')).toHaveValue('second');
+});
+
 test('a task with a description is marked at a glance', async ({ page }) => {
   await reset(page);
   await makeListWithTask(page, 'Notes', 'has detail');

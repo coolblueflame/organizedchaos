@@ -206,7 +206,10 @@
    * normally instead of re-selecting everything under your finger.
    */
   function onNameFocus() {
-    if (!coarsePointer) return;
+    // A field the app focuses itself is selected already, or new and empty. A
+    // late select there would grab the letters typed meanwhile, and the next
+    // keystroke would replace them.
+    if (autoFocusName) return;
     // Deferred by a tick: focus arrives on pointer-down, and the pointer-up
     // that follows collapses any selection to a caret where you tapped. This
     // runs after that, so the selection survives.

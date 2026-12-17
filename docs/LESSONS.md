@@ -197,6 +197,8 @@ a locked list's task regardless of session state, since they render on the lock 
 - `autofocus` is a no-op on inserted elements: use `use:focusOnMount`. iOS opens the keyboard
   only for `focus()` in the tap's own turn: synchronous paths, `navigateNow` for
   tap → navigate → type.
+- Never postpone a `select()` on a field the app focused itself: timers run late on a busy phone,
+  and a select landing between two letters makes the next one replace the rest.
 - Blur handlers guard "is this still mine": teardown blur fires into the next session.
 - Claim a draft before any await (Enter + blur double commits).
 - Any field that parses and saves on input keeps a local draft or it fights the hand. Date
