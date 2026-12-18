@@ -54,23 +54,41 @@ describe('ruleDrift', () => {
     expect(drift(copy({ name: '  ' })), 'an empty name is mid-typing').toEqual([]);
   });
 
-  it('never compares notes, which hold per-copy detail', () => {
-    expect(drift(copy({ notes: '- [x] front pots' }))).toEqual([]);
+  it('names a notes difference', () => {
+    expect(drift(copy({ notes: 'rule notes\n- [ ] back pots' }))).toEqual(['different notes']);
+    expect(drift(copy({ notes: 'new notes' }), { ...rule, notes: '' })).toEqual(['no notes']);
+  });
+
+  it('ignores notes that differ only in ticked boxes', () => {
+    const tpl = { ...rule, notes: 'before\n- [ ] front pots\n  * [ ] back pots' };
+    expect(drift(copy({ notes: 'before\n- [x] front pots\n  * [X] back pots' }), tpl)).toEqual([]);
+    expect(drift(copy({ notes: 'before\n- [x] front pots\n  * [ ] back pots\n- [ ] hanging pots' }), tpl),
+      'an added item is a real change, ticks or not').toEqual(['different notes']);
+  });
+
+  it('ignores an empty item still being typed, and trailing blank lines', () => {
+    expect(drift(copy({ notes: 'rule notes\n- [ ] ' }))).toEqual([]);
+    expect(drift(copy({ notes: 'rule notes\n\n' }))).toEqual([]);
   });
 });
 
 describe('ruleMatchPatch', () => {
+  it('gives the rule the notes with every box unticked, so new copies start fresh', () => {
+    expect(ruleMatchPatch(copy({ notes: '- [x] a\n  * [X] b\nplain [x] text' })).notes)
+      .toBe('- [ ] a\n  * [ ] b\nplain [x] text');
+  });
+
   it('carries every field the bar compares', () => {
     const task = copy({
       listId: 'L2', name: 'water ferns', priority: 'high', estimateHours: 0.5,
-      tagIds: ['g'], timeboxMinutes: 25, notes: 'just this once',
+      tagIds: ['g'], timeboxMinutes: 25, notes: 'bring\n- [x] can\n- [ ] hose',
     });
     const patch = ruleMatchPatch(task);
     expect(patch).toEqual({
       listId: 'L2', name: 'water ferns', priority: 'high', estimateHours: 0.5,
-      tagIds: ['g'], timeboxMinutes: 25,
+      tagIds: ['g'], timeboxMinutes: 25, notes: 'bring\n- [ ] can\n- [ ] hose',
     });
-    expect(drift(copy({ ...task, notes: 'rule notes' }), { ...rule, ...patch }),
+    expect(drift(task, { ...rule, ...patch }),
       'a rule given the patch has nothing left to report').toEqual([]);
   });
 

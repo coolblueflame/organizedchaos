@@ -48,10 +48,6 @@ export function toggleChecklistLine(notes: string, line: number): string {
   return lines.join('\n');
 }
 
-/**
- * Start a fresh unchecked item on its own line, ready to type into — the
- * button behind which the markup hides so nobody has to remember it.
- */
 /** Replace one item's text, keeping its bullet, indentation and checked state. */
 export function renameChecklistLine(notes: string, line: number, text: string): string {
   const lines = notes.split('\n');
@@ -69,9 +65,27 @@ export function removeChecklistLine(notes: string, line: number): string {
   return lines.join('\n');
 }
 
+/**
+ * Start a fresh unchecked item on its own line, ready to type into: the
+ * button behind which the markup hides so nobody has to remember it.
+ */
 export function appendChecklistItem(notes: string): string {
   // Strip only trailing BLANK LINES — a content line keeps its exact bytes,
   // including the trailing space of a just-started empty item.
   const body = notes.replace(/\n[\s\n]*$/, '');
   return body.trim().length === 0 ? '- [ ] ' : `${body}\n- [ ] `;
+}
+
+/**
+ * The same notes with every item unticked; any other line comes back untouched.
+ *
+ * @param notes Notes text, possibly holding checklist items.
+ * @returns The notes with each item's box cleared.
+ */
+export function uncheckAll(notes: string): string {
+  return notes
+    .split('\n')
+    .map((line) => line.replace(ITEM_RE, (_all, open: string, _mark, close: string, text: string) =>
+      `${open} ${close}${text}`))
+    .join('\n');
 }

@@ -270,6 +270,32 @@ test('tags and timebox set on a copy can go back to its rule, and the next copy 
   await expect(page.getByTestId('rule-drift')).toHaveCount(0);
 });
 
+test("ticking a copy's checklist is not drift, but a new item is", async ({ page }) => {
+  await page.getByTestId('new-list').click();
+  await page.getByTestId('new-list-input').fill('Yard');
+  await page.getByTestId('new-list-input').press('Enter');
+  await page.getByTestId('new-task').click();
+  await page.getByTestId('task-name-input').fill('water plants');
+  await page.getByTestId('task-notes-input').fill('- [ ] front pots');
+  await page.getByTestId('task-notes-input').blur();
+  await page.getByTestId('task-recur-row').click();
+  await page.getByTestId('recur-mode-afterCompletion').click();
+  await page.getByTestId('recur-interval').fill('1');
+  await page.getByTestId('recur-save').click();
+  await expect(page.getByTestId('rule-drift')).toHaveCount(0);
+
+  const id = (await page.getByTestId(/^task-row-/).first().getAttribute('data-testid'))!.replace('task-row-', '');
+  await page.getByTestId(`check-item-${id}-0`).click();
+  await expect(page.getByTestId('task-notes-input')).toHaveValue('- [x] front pots');
+  await expect(page.getByTestId('rule-drift')).toHaveCount(0);
+
+  await page.getByTestId('task-notes-input').fill('- [x] front pots\n- [ ] back pots');
+  await page.getByTestId('task-notes-input').blur();
+  await expect(page.getByTestId('rule-drift')).toContainText('different notes');
+  await page.getByTestId('rule-adopt').click();
+  await expect(page.getByTestId('rule-drift')).toHaveCount(0);
+});
+
 test("deleting a recurring copy offers to stop the rule — and doesn't whack-a-mole", async ({ page }) => {
   await page.getByTestId('new-list').click();
   await page.getByTestId('new-list-input').fill('Lake');

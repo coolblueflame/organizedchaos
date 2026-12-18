@@ -6,10 +6,12 @@
  * The comparison and the patch live together so a field can't be checked
  * without also being carried, or carried without being checked.
  *
- * Notes are never compared: a note is where per-copy detail belongs, and a
- * ticked checklist would otherwise drift on every tick. A deadline is a date
- * on the copy but an offset on the rule, set from the recurrence editor.
+ * Notes are compared with every checklist box unticked, so working through a
+ * copy's checklist is not drift but adding an item is. A deadline is never
+ * compared: it is a date on the copy but an offset on the rule, set from the
+ * recurrence editor, and pushing back one copy is usually a one-off.
  */
+import { uncheckAll } from './checklist';
 import { formatEstimate } from './estimate';
 import type { List, RecurrenceTemplate, Tag, Task } from './types';
 
@@ -58,7 +60,25 @@ export function ruleDrift(task: Task, tpl: RecurrenceTemplate, ctx: DriftContext
   if (tpl.timeboxMinutes !== task.timeboxMinutes) {
     drift.push(tpl.timeboxMinutes === undefined ? 'no timebox' : `${tpl.timeboxMinutes} min timebox`);
   }
+
+  const ruleNotes = comparableNotes(tpl.notes);
+  if (ruleNotes !== comparableNotes(task.notes)) drift.push(ruleNotes === '' ? 'no notes' : 'different notes');
   return drift;
+}
+
+/** A checklist item with no text yet: the checklist's add button has just made it. */
+const EMPTY_ITEM_RE = /^\s*[-*] \[[ xX]\]\s*$/;
+
+/**
+ * Notes reduced to what a rule should care about: boxes unticked, and neither
+ * an empty item still being typed nor trailing whitespace counts.
+ */
+function comparableNotes(notes: string): string {
+  return uncheckAll(notes)
+    .split('\n')
+    .filter((line) => !EMPTY_ITEM_RE.test(line))
+    .join('\n')
+    .trimEnd();
 }
 
 /**
@@ -79,5 +99,7 @@ export function ruleMatchPatch(task: Task): Partial<RecurrenceTemplate> {
     // IndexedDB cannot store.
     tagIds: [...task.tagIds],
     timeboxMinutes: task.timeboxMinutes,
+    // Unticked, so every new copy starts its checklist fresh.
+    notes: uncheckAll(task.notes),
   };
 }
