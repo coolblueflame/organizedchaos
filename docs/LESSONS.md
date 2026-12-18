@@ -289,8 +289,9 @@ a locked list's task regardless of session state, since they render on the lock 
 - Don't touch the Things import's recurrence mapping (it drops every-N-weeks intervals): he has
   hand-tuned everything since import and doesn't want a re-import altering tasks.
 - The native app wrapper is ruled out (it would break Web Push and the deploy rhythm).
-- Rule-bound task edits (name, priority, estimate) nudge "make the rule match", never
-  auto-push. Notes never nudge.
+- Rule-bound task edits (name, priority, estimate, tags, timebox, list) nudge "make the rule
+  match", never auto-push; `domain/ruleDrift.ts` holds both the check and the patch. Notes
+  never nudge, and a copy's deadline doesn't either (the rule holds an offset, not a date).
 - A candle emoji on ritual lines stays (frequency was the issue, now capped).
 - Burden numbers are accurate to the minute; small wins are celebrated.
 - Sticky route headers are the mobile "way home" (chosen over a home button).

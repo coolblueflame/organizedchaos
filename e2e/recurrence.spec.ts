@@ -225,6 +225,51 @@ test('editing a recurring task shows the rule drift, and one tap adopts it', asy
   await expect(page.getByTestId(/^recurring-row-/)).toContainText('go for a long walk');
 });
 
+test('tags and timebox set on a copy can go back to its rule, and the next copy has them', async ({ page }) => {
+  await page.getByTestId('new-list').click();
+  await page.getByTestId('new-list-input').fill('Yard');
+  await page.getByTestId('new-list-input').press('Enter');
+  await page.getByTestId('new-task').click();
+  await page.getByTestId('task-name-input').fill('water plants');
+  await page.getByTestId('task-recur-row').click();
+  await page.getByTestId('recur-mode-afterCompletion').click();
+  await page.getByTestId('recur-interval').fill('1');
+  await page.getByTestId('recur-save').click();
+  await expect(page.getByTestId('rule-drift')).toHaveCount(0);
+
+  await page.getByTestId('new-tag').click();
+  await page.getByTestId('new-tag-input').fill('garden');
+  await page.getByTestId('new-tag-input').press('Enter');
+  await expect(page.getByTestId('rule-drift')).toContainText('no tags');
+  await page.getByTestId('task-timebox-input').fill('25');
+  await page.getByTestId('task-timebox-input').blur();
+  await expect(page.getByTestId('rule-drift')).toContainText('no timebox');
+
+  await page.getByTestId('rule-adopt').click();
+  await expect(page.getByTestId('rule-drift')).toHaveCount(0);
+  await page.getByTestId('task-collapse').click();
+
+  const id = (await page.getByTestId(/^task-row-/).first().getAttribute('data-testid'))!.replace('task-row-', '');
+  await page.getByTestId(`task-check-${id}`).click();
+  await expect.poll(() => page.evaluate((taskId) => new Promise<boolean>((resolve) => {
+    const open = indexedDB.open('organizedchaos');
+    open.onsuccess = () => {
+      const req = open.result.transaction('tasks').objectStore('tasks').get(taskId);
+      req.onsuccess = () => { open.result.close(); resolve(req.result?.completedAt !== undefined); };
+    };
+  }), id), { intervals: [5] }).toBe(true);
+
+  await page.clock.install({ time: Date.now() + 2 * 86_400_000 });
+  await page.reload();
+  const copy = page.getByTestId(/^task-row-/).first();
+  await expect(copy).toContainText('water plants');
+  await expect(page.getByTestId(`task-row-${id}`), 'a fresh copy, not the finished one').toHaveCount(0);
+  await expect(copy).toContainText('garden');
+  await page.getByText('water plants', { exact: true }).click();
+  await expect(page.getByTestId('task-timebox-input')).toHaveValue('25');
+  await expect(page.getByTestId('rule-drift')).toHaveCount(0);
+});
+
 test("deleting a recurring copy offers to stop the rule — and doesn't whack-a-mole", async ({ page }) => {
   await page.getByTestId('new-list').click();
   await page.getByTestId('new-list-input').fill('Lake');

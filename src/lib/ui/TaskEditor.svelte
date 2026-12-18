@@ -6,7 +6,6 @@
 <script lang="ts">
   import { app } from '../state/app.svelte';
   import { pickerListGroups } from '../domain/listOrder';
-  import { formatEstimate } from '../domain/estimate';
   import { describeRitualTask, isRitualTask, ritualPatch, ritualWindows } from '../domain/ritual';
   import RitualEditor from './RitualEditor.svelte';
   import type { HoursRule } from '../domain/schedule';
@@ -27,6 +26,9 @@
   import { autogrow } from './autogrow';
   import EstimateField from './EstimateField.svelte';
   import LinkChips from './LinkChips.svelte';
+  import { ruleDrift as driftFromRule, ruleMatchPatch } from '../domain/ruleDrift';
+  import { lockedListIds } from '../domain/lock';
+  import { lock } from './lock.svelte';
 
   let { task, oncollapse, compact = false }: {
     task: Task;
@@ -161,37 +163,21 @@
     ? app.state.templates.find((t) => t.id === task.recurrenceId && !t.deleted)
     : undefined);
 
-  /**
-   * Where this instance has drifted from its rule (2026-08-11, the walk that
-   * respawned Medium after being bumped to MAX): every spawn is born from
-   * the RULE, so an instance-only edit quietly reverts next time. Priority,
-   * estimate and name; notes are left alone, because a note is where the
-   * per-occurrence detail belongs. A rename is offered rather than pushed
-   * through: an instance called "walk (rainy route)" is a fair one-off, and
-   * the rule should only follow it on a deliberate tap. An empty name is
-   * mid-typing, not drift.
-   */
-  const ruleDrift = $derived.by(() => {
-    if (!template) return [] as string[];
-    const drift: string[] = [];
-    if (template.priority !== task.priority) drift.push(template.priority);
-    if (template.estimateHours !== task.estimateHours) {
-      drift.push(template.estimateHours === undefined ? 'no estimate' : formatEstimate(template.estimateHours));
-    }
-    const name = task.name.trim();
-    const ruleName = template.name.trim();
-    if (name !== '' && ruleName !== name) drift.push(ruleName === '' ? 'no name' : `“${ruleName}”`);
-    return drift;
-  });
+  /*
+    Where this copy has drifted from its rule (see domain/ruleDrift). Offered,
+    never pushed through: "walk (rainy route)" on one copy is a fair one-off,
+    and the rule should only follow it on a deliberate tap.
+  */
+  const ruleDrift = $derived(template
+    ? driftFromRule(task, template, {
+        tags: app.state.tags, lists: app.state.lists,
+        hiddenListIds: lockedListIds(app.state.lists, lock.unlocked),
+      })
+    : []);
 
   function adoptIntoRule() {
     if (!template) return;
-    const name = task.name.trim();
-    void app.updateRecurring(template.id, {
-      priority: task.priority,
-      estimateHours: task.estimateHours,
-      ...(name !== '' ? { name } : {}),
-    });
+    void app.updateRecurring(template.id, ruleMatchPatch(task));
   }
 
   async function saveRecurrence(mode: RecurrenceMode, deadlineOffsetDays?: number) {
@@ -302,7 +288,7 @@
     {#if ruleDrift.length > 0}
       <!-- The next spawn is born from the RULE — say so before it surprises. -->
       <div class="rule-drift" data-testid="rule-drift">
-        <span>the rule still says <b>{ruleDrift.join(' · ')}</b> — future spawns follow it</span>
+        <span>the rule still says <b>{ruleDrift.join(' · ')}</b> - future spawns follow it</span>
         <button data-testid="rule-adopt" onclick={adoptIntoRule}>make the rule match</button>
       </div>
     {/if}
