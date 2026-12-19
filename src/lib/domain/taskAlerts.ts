@@ -16,6 +16,13 @@ import type { Task } from './types';
 /** Notification title for every task alert. */
 export const ALERT_TITLE = '⏰ Not done yet';
 
+/** Ready-made messages; `{task}` becomes the task's name. Wording pending Ben's approval. */
+export const ALERT_PRESETS: readonly string[] = [
+  'Wrap up soon: {task} is next.',
+  'Did you remember {task}?',
+  '{task} is still on today\'s list.',
+];
+
 /**
  * What one of this task's alerts says.
  *
@@ -28,9 +35,10 @@ export const ALERT_TITLE = '⏰ Not done yet';
  */
 export function alertBody(task: Task, text: string | undefined, inLockedList: boolean): string {
   if (inLockedList) return 'A task in a locked list is still open.';
+  const name = task.name.trim();
   const own = text?.trim();
-  if (own) return own;
-  return `"${task.name.trim() || 'A task'}" is still open.`;
+  if (own) return own.replaceAll('{task}', name || 'this');
+  return `"${name || 'A task'}" is still open.`;
 }
 
 /** Facts about the device and the day that every spec needs. */

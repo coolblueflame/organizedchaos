@@ -26,6 +26,7 @@
   import { autogrow } from './autogrow';
   import EstimateField from './EstimateField.svelte';
   import LinkChips from './LinkChips.svelte';
+  import AlertEditor from './AlertEditor.svelte';
   import { ruleDrift as driftFromRule, ruleMatchPatch } from '../domain/ruleDrift';
   import { lockedListIds } from '../domain/lock';
   import { lock } from './lock.svelte';
@@ -318,6 +319,8 @@
       {:else}⧗ make it a daily ritual{/if}
     </button>
   {/if}
+
+  <AlertEditor {task} />
 
   {#if !compact}
   <div class="flow-row">

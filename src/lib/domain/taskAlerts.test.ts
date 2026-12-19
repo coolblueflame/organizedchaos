@@ -26,6 +26,11 @@ describe('alertSpecFor', () => {
     expect(spec?.alerts).toEqual([{ at: '17:00', on: '2027-01-15', title: '⏰ Not done yet', body: 'Leave for the show' }]);
   });
 
+  it('puts the task name into a ready-made message', () => {
+    const spec = alertSpecFor(task({ alerts: [{ at: '17:00', text: 'Did you remember {task}?' }] }), ctx());
+    expect(spec?.alerts[0]!.body).toBe('Did you remember feed the fish?');
+  });
+
   it('never names a locked list task, even in the user\'s own words', () => {
     const spec = alertSpecFor(task({ alerts: [{ at: '17:00', text: 'feed the fish!' }] }),
       ctx({ lockedListIds: new Set(['L']) }));
