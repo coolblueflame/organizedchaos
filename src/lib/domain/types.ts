@@ -20,6 +20,22 @@ export function priorityRank(p: Priority): number {
 
 export type SortMode = 'priority' | 'date' | 'tag' | 'custom';
 
+/**
+ * "Tell me if this isn't done by then": a push at a local time on every day
+ * the task is owed, or once on a chosen app-day (see domain/alertSchedule.ts).
+ */
+export interface TaskAlert {
+  /** Local wall-clock time, 'HH:MM'. */
+  at: string;
+  /** App-day 'YYYY-MM-DD' for a one-time alert; absent = daily. */
+  on?: string;
+  /** The user's own words for the notification; absent = a plain default. */
+  text?: string;
+}
+
+/** Alerts a task or rule may carry. */
+export const MAX_ALERTS = 3;
+
 /** How tasks are ordered WITHIN a group (the group order itself is fixed). */
 export type SubSort = 'smart' | 'alpha' | 'created' | 'newest';
 
@@ -183,6 +199,12 @@ export interface Task extends Base {
   activeMs?: number;
   /** Minutes to spend on it; set per task, or inherited from its template. */
   timeboxMinutes?: number;
+  /**
+   * Pushes if the task is still open at these times. An empty list means the
+   * alerts were removed, which tells every device to cancel what the Worker
+   * holds; absent means the task never had any.
+   */
+  alerts?: TaskAlert[];
   /** When the running timebox expires; absent when no timer is running. */
   timeboxEndsAt?: number;
   /**
@@ -260,6 +282,8 @@ export interface RecurrenceTemplate extends Base {
   paused: boolean;
   /** Default timebox handed to each spawned instance. */
   timeboxMinutes?: number;
+  /** Alerts handed to each spawned instance. */
+  alerts?: TaskAlert[];
   /** Rolling average of how long instances actually take, and the sample count. */
   avgActiveMs?: number;
   completedInstances?: number;
