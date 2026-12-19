@@ -112,6 +112,36 @@ pair in its Action secrets (see `tools/reminders/`).
 One Durable Object per task id, so a moved box overwrites its own alarm and
 there is never a window where a stale one could still fire.
 
+### Task alerts ("alert me if not done by")
+
+The same endpoint, with `"kind": "alert"`, routes to a second Durable Object
+class, `TaskAlert`, one per task:
+
+```jsonc
+// put: replace the task's alerts and arm the next one
+{ "taskId": "abc", "kind": "alert", "action": "put",
+  "subscription": { /* optional: this device's PushSubscription */ },
+  "spec": {
+    "alerts": [{ "at": "18:00", "title": "…", "body": "…" },
+               { "at": "17:00", "on": "2027-01-15", "title": "…", "body": "…" }],
+    "timeZone": "America/Regina", "rolloverHour": 4,
+    "days": [1, 3],             // optional: weekdays a ritual is owed
+    "settled": ["2027-01-10"],  // app-days already done
+    "quietUntil": 1800000000000 // optional: Not Today snooze
+  } }
+
+// remove: forget the task's alerts
+{ "taskId": "abc", "kind": "alert", "action": "remove" }
+```
+
+The object re-arms a daily alert itself after each firing, so alerts keep
+coming on days the app never opens. Settled days only accumulate (a device
+that hasn't synced can't un-settle a finished day), every device that sent a
+subscription gets the push, and each alert fires at most once. The scheduling
+maths is shared with the app: `src/lib/domain/alertSchedule.ts`, imported by
+`worker.js` and bundled by wrangler. `wrangler.toml` declares the class and
+its migration (`v2`), so the next `npx wrangler deploy` creates it.
+
 ## What is and is not verified
 
 Tested in the app's own suite:
@@ -119,9 +149,13 @@ Tested in the app's own suite:
 - which alarms *should* exist for a given set of tasks, and the wording
   (`src/lib/domain/alarmPlan.ts`, 9 tests) — including that a locked list's
   task is never named, since this lands on a lock screen the PIN cannot gate;
-- the Durable Object's own behaviour (`src/lib/domain/alarmWorker.test.ts`,
-  6 tests) against a fake that mimics the real storage API, schedule through
-  fire, cancel, and move.
+- the Durable Object's own behaviour (`src/lib/domain/alarmWorker.test.ts`)
+  against a fake that mimics the real storage API: for timeboxes, schedule
+  through fire, cancel, and move; for task alerts, daily re-arming, settled
+  days, one-time alerts, several devices and removal;
+- which alerts each task should hold (`src/lib/domain/taskAlerts.ts`) and the
+  scheduling maths across time zones and daylight saving
+  (`src/lib/domain/alertSchedule.ts`).
 
 That second suite exists because reviewing this file before deploying it found
 two bugs, both of which would have failed **silently** — the alarm firing

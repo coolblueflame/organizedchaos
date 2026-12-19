@@ -178,6 +178,13 @@ a locked list's task regardless of session state, since they render on the lock 
 - One owner per box: the in-app watcher skips its system banner when the page is visible or a
   confirmed push is booked for that exact deadline. A shared notification tag collapses the
   tray but iOS still alerts per `showNotification`.
+- Task alerts ride the same Worker (`kind: 'alert'`, class `TaskAlert`) and the same diff
+  posture (`state/taskAlertPush.svelte.ts`, ledger `oc-task-alerts-told`). `alerts: []` means
+  "removed, every device must cancel"; absent means the task never had any. The Worker re-arms
+  daily alerts itself; the app sends `settled` days, which the Worker only ever adds to. A
+  remove never waits on a push subscription. Without a Worker, `ui/alertWatch.svelte.ts` raises
+  alerts while the app runs. A repeating copy's alert can't fire before the app's spawn sweep
+  has created that day's copy.
 - No scheduled local notifications exist on the web (Notification Triggers was abandoned by
   Chrome, never in WebKit). Push delivery measured at under a second from a pocketed phone.
 

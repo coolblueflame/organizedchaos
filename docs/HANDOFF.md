@@ -60,8 +60,12 @@ Waiting on Ben:
 - **Feature ideas proposed, not built** (they change the workflow, so they need a yes first):
   a "hide until" date for one-off tasks; a nudge when a repeat keeps getting skipped; an
   upcoming-repeats view.
-- **Missed-task alerts** (Ben's idea, queued 2026-12-18; build only when he says so): planned in
-  `docs/superpowers/plans/2026-12-18-missed-task-alerts.md`; his decisions are recorded at the top.
+- **Missed-task alerts** (built 2026-12-19 from
+  `docs/superpowers/plans/2026-12-18-missed-task-alerts.md`, decisions at its top): the editor's
+  alert rows, the sync to the Worker, and the in-app fallback are in place. Before shipping, Ben
+  approves the wording (`ALERT_TITLE`, `ALERT_PRESETS`, `alertBody` in
+  `src/lib/domain/taskAlerts.ts`, and the editor's labels) and redeploys the Worker, which gains
+  the `TaskAlert` class.
 - **Another delight pass** may be requested; the plans for past passes are in Claude's notes.
 
 Only checkable on a real device (not confirmed; silence counts as working):
