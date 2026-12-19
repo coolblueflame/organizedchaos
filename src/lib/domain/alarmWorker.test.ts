@@ -175,10 +175,10 @@ describe('TaskAlert', () => {
   /** An alert object whose pushes are recorded, answering with `status`. */
   function alertObject(status = 201) {
     const ctx = fakeCtx();
-    const sent: Array<{ endpoint: string; title?: string }> = [];
+    const sent: Array<{ endpoint: string; title?: string; tag?: string }> = [];
     class Testable extends TaskAlert {
-      async sendPush(subscription: { endpoint: string }, payload: { title?: string }) {
-        sent.push({ endpoint: subscription.endpoint, title: payload.title });
+      async sendPush(subscription: { endpoint: string }, payload: { title?: string; tag?: string }) {
+        sent.push({ endpoint: subscription.endpoint, title: payload.title, tag: payload.tag });
         return status;
       }
     }
@@ -195,11 +195,12 @@ describe('TaskAlert', () => {
   it('fires daily, re-arming itself for the next day', async () => {
     vi.useFakeTimers({ now: at('2027-01-10', '12:00') });
     const { ctx, sent, obj } = alertObject();
-    await obj.fetch(post({ action: 'put', spec: spec(), subscription: SUB }));
+    await obj.fetch(post({ action: 'put', taskId: 'T1', spec: spec(), subscription: SUB }));
     expect(ctx.peek().alarmAt).toBe(at('2027-01-10', '18:00'));
 
     await fire(ctx, obj);
-    expect(sent).toEqual([{ endpoint: SUB.endpoint, title: 'T' }]);
+    // The tag is per task, so two tasks' unread alerts don't replace each other.
+    expect(sent).toEqual([{ endpoint: SUB.endpoint, title: 'T', tag: 'task-alert-T1' }]);
     expect(ctx.peek().alarmAt, 'tomorrow, with no app involved').toBe(at('2027-01-11', '18:00'));
   });
 
@@ -237,12 +238,12 @@ describe('TaskAlert', () => {
   it('fires a one-time alert once, then disarms', async () => {
     vi.useFakeTimers({ now: at('2027-01-10', '12:00') });
     const { ctx, sent, obj } = alertObject();
-    await obj.fetch(post({
+    await obj.fetch(post({ taskId: 'T2',
       action: 'put', subscription: SUB,
       spec: spec({ alerts: [{ at: '17:00', on: '2027-01-15', title: 'Concert', body: 'B' }] }),
     }));
     await fire(ctx, obj);
-    expect(sent).toEqual([{ endpoint: SUB.endpoint, title: 'Concert' }]);
+    expect(sent).toEqual([{ endpoint: SUB.endpoint, title: 'Concert', tag: 'task-alert-T2' }]);
     expect(ctx.peek().alarmAt).toBeNull();
   });
 

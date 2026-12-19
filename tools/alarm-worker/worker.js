@@ -156,7 +156,7 @@ export class TaskAlert {
    * `remove`: forget everything.
    */
   async fetch(request) {
-    const { action, spec, subscription } = await request.json();
+    const { action, spec, subscription, taskId } = await request.json();
 
     if (action === 'remove') {
       await this.ctx.storage.deleteAlarm();
@@ -179,7 +179,9 @@ export class TaskAlert {
     if (subscription?.endpoint) subscriptions[subscription.endpoint] = subscription;
 
     const next = { ...spec, settled };
-    await this.ctx.storage.put({ spec: next, subscriptions });
+    // One notification tag per task: a shared tag would let one task's unread
+    // alert silently replace another's.
+    await this.ctx.storage.put({ spec: next, subscriptions, tag: `task-alert-${taskId}` });
     await this.arm(next, now);
     return new Response('stored');
   }
@@ -202,7 +204,7 @@ export class TaskAlert {
   }
 
   async alarm() {
-    const stored = await this.ctx.storage.get(['spec', 'subscriptions', 'armed', 'firedAt']);
+    const stored = await this.ctx.storage.get(['spec', 'subscriptions', 'armed', 'firedAt', 'tag']);
     const spec = stored.get('spec');
     const armed = stored.get('armed');
     if (!spec || !armed) return; // removed while the alarm was in flight
@@ -214,7 +216,7 @@ export class TaskAlert {
       const alert = spec.alerts[armed.index];
       // Settled or snoozed since the alarm was set: skip this one quietly.
       const due = alert && !spec.settled.includes(armed.appDay) && armed.at >= (spec.quietUntil ?? 0);
-      if (due) await this.sendToAll(stored.get('subscriptions') ?? {}, alert);
+      if (due) await this.sendToAll(stored.get('subscriptions') ?? {}, { ...alert, tag: stored.get('tag') });
     }
     await this.arm(spec, armed.at);
   }
@@ -224,13 +226,13 @@ export class TaskAlert {
    * service says are gone. A failure for one device never stops the others.
    *
    * @param subscriptions Subscriptions keyed by endpoint.
-   * @param alert The alert's title and body.
+   * @param alert The alert's title, body and notification tag.
    */
   async sendToAll(subscriptions, alert) {
     const gone = [];
     for (const [endpoint, subscription] of Object.entries(subscriptions)) {
       try {
-        const status = await this.sendPush(subscription, { title: alert.title, body: alert.body });
+        const status = await this.sendPush(subscription, { title: alert.title, body: alert.body, tag: alert.tag });
         if (status === 404 || status === 410) gone.push(endpoint);
       } catch {
         // Unknown outcome: never retried, as above.
@@ -248,8 +250,8 @@ export class TaskAlert {
    *
    * @returns The push service's status code.
    */
-  async sendPush(subscription, { title, body }) {
-    const res = await deliver(this.env, subscription, { title, body, tag: 'task-alert' });
+  async sendPush(subscription, { title, body, tag }) {
+    const res = await deliver(this.env, subscription, { title, body, tag: tag ?? 'task-alert' });
     return res.status;
   }
 }
