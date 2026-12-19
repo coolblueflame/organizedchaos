@@ -66,6 +66,13 @@ describe('ruleDrift', () => {
       'an added item is a real change, ticks or not').toEqual(['different notes']);
   });
 
+  it('names an alerts difference', () => {
+    expect(drift(copy({ alerts: [{ at: '18:00' }] }))).toEqual(['no alerts']);
+    expect(drift(copy({ alerts: [{ at: '18:00' }] }), { ...rule, alerts: [{ at: '17:00' }] }))
+      .toEqual(['different alerts']);
+    expect(drift(copy({ alerts: [] })), 'cleared and never set are the same to a rule').toEqual([]);
+  });
+
   it('ignores an empty item still being typed, and trailing blank lines', () => {
     expect(drift(copy({ notes: 'rule notes\n- [ ] ' }))).toEqual([]);
     expect(drift(copy({ notes: 'rule notes\n\n' }))).toEqual([]);
@@ -86,7 +93,7 @@ describe('ruleMatchPatch', () => {
     const patch = ruleMatchPatch(task);
     expect(patch).toEqual({
       listId: 'L2', name: 'water ferns', priority: 'high', estimateHours: 0.5,
-      tagIds: ['g'], timeboxMinutes: 25, notes: 'bring\n- [ ] can\n- [ ] hose',
+      tagIds: ['g'], timeboxMinutes: 25, notes: 'bring\n- [ ] can\n- [ ] hose', alerts: [],
     });
     expect(drift(task, { ...rule, ...patch }),
       'a rule given the patch has nothing left to report').toEqual([]);

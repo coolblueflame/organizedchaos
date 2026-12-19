@@ -328,3 +328,21 @@ describe('sweepSpawns', () => {
     expect(res.updates).toHaveLength(0);
   });
 });
+
+describe('spawned copies and alerts', () => {
+  it("hands each copy its own copy of the rule's alerts", () => {
+    const rule = tpl({
+      nextSpawnAt: at('2026-08-10T04:00:00').getTime(),
+      alerts: [{ at: '18:00', text: 'before dinner' }],
+    });
+    const { drafts } = sweepSpawns([rule], [], at('2026-08-10T05:00:00'), DEFAULT_SETTINGS);
+    expect(drafts[0]!.alerts).toEqual([{ at: '18:00', text: 'before dinner' }]);
+    expect(drafts[0]!.alerts![0], 'not shared with the rule').not.toBe(rule.alerts![0]);
+  });
+
+  it('leaves a copy without alerts when the rule has none', () => {
+    const rule = tpl({ nextSpawnAt: at('2026-08-10T04:00:00').getTime() });
+    const { drafts } = sweepSpawns([rule], [], at('2026-08-10T05:00:00'), DEFAULT_SETTINGS);
+    expect(drafts[0]).not.toHaveProperty('alerts');
+  });
+});

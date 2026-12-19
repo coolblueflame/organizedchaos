@@ -61,6 +61,11 @@ export function ruleDrift(task: Task, tpl: RecurrenceTemplate, ctx: DriftContext
     drift.push(tpl.timeboxMinutes === undefined ? 'no timebox' : `${tpl.timeboxMinutes} min timebox`);
   }
 
+  const ruleAlerts = JSON.stringify(tpl.alerts ?? []);
+  if (ruleAlerts !== JSON.stringify(task.alerts ?? [])) {
+    drift.push((tpl.alerts ?? []).length === 0 ? 'no alerts' : 'different alerts');
+  }
+
   const ruleNotes = comparableNotes(tpl.notes);
   if (ruleNotes !== comparableNotes(task.notes)) drift.push(ruleNotes === '' ? 'no notes' : 'different notes');
   return drift;
@@ -99,6 +104,7 @@ export function ruleMatchPatch(task: Task): Partial<RecurrenceTemplate> {
     // IndexedDB cannot store.
     tagIds: [...task.tagIds],
     timeboxMinutes: task.timeboxMinutes,
+    alerts: (task.alerts ?? []).map((a) => ({ ...a })),
     // Unticked, so every new copy starts its checklist fresh.
     notes: uncheckAll(task.notes),
   };

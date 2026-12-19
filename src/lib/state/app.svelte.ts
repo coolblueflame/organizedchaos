@@ -2004,6 +2004,8 @@ export class AppStore {
       tagIds: [...task.tagIds],
       priority: task.priority,
       estimateHours: task.estimateHours,
+      // Plain copies: the task's own may be reactive proxies IndexedDB can't store.
+      ...(task.alerts?.length ? { alerts: task.alerts.map((a) => ({ ...a })) } : {}),
       mode,
       deadlineOffsetDays,
       paused: false,
@@ -2318,7 +2320,7 @@ export class AppStore {
       nextSpawnAt: prior.nextSpawnAt, avgActiveMs: prior.avgActiveMs,
       completedInstances: prior.completedInstances,
       deadlineOffsetDays: prior.deadlineOffsetDays, timeboxMinutes: prior.timeboxMinutes,
-      estimateHours: prior.estimateHours, editedAt: prior.editedAt,
+      estimateHours: prior.estimateHours, alerts: prior.alerts, editedAt: prior.editedAt,
     }));
     snap.tasks = upsert(snap.tasks, mapped.tasks, (t) => ({
       ...t,
@@ -2336,7 +2338,7 @@ export class AppStore {
       activeMs: prior.activeMs, activeAccumulatedMs: prior.activeAccumulatedMs,
       startedAt: prior.startedAt, inProgress: prior.inProgress,
       blockedBy: prior.blockedBy, notTodayUntil: prior.notTodayUntil,
-      editedAt: prior.editedAt,
+      alerts: prior.alerts, editedAt: prior.editedAt,
       // Once reviewed, always reviewed — a rename in Things is not new triage.
       needsReview: prior.needsReview === false ? false : next.needsReview,
       // A completion made HERE outranks an open copy from Things, which simply

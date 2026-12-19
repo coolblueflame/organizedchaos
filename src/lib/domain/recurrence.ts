@@ -210,6 +210,7 @@ export function sweepSpawns(
         tagIds: [...tpl.tagIds],
         estimateHours: tpl.estimateHours,
         timeboxMinutes: tpl.timeboxMinutes,
+        ...(tpl.alerts?.length ? { alerts: tpl.alerts.map((a) => ({ ...a })) } : {}),
         deadline:
           tpl.deadlineOffsetDays === undefined
             ? undefined
