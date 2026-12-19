@@ -60,6 +60,8 @@ Waiting on Ben:
 - **Feature ideas proposed, not built** (they change the workflow, so they need a yes first):
   a "hide until" date for one-off tasks; a nudge when a repeat keeps getting skipped; an
   upcoming-repeats view.
+- **Missed-task alerts** (Ben's idea, queued 2026-12-18; build only when he says so): planned in
+  `docs/superpowers/plans/2026-12-18-missed-task-alerts.md`, with decisions for him at the top.
 - **Another delight pass** may be requested; the plans for past passes are in Claude's notes.
 
 Only checkable on a real device (not confirmed; silence counts as working):
