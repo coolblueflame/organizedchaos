@@ -2,28 +2,29 @@
 
 **What this is:** a task can carry an alert time. If the task is still not done when that time
 comes, a push lands on the phone: a heads-up ("this is due soon, wrap up") or a nudge late in the
-day ("did you remember?"). Queued 2026-12-18 at Ben's request; build only when he says so.
+day ("did you remember?"). An alert can also be dated, for a one-off: a concert at 8 gets a
+reminder at 5 that day. Queued 2026-12-18 at Ben's request; build only when he says so.
 
 **Size:** L. Roughly two to three sessions: a Worker change Ben deploys, a client diff, an
-editor field, tests. Review about 45 minutes, mostly the Worker and the open decisions below.
+editor field, tests. Review about 45 minutes, mostly the Worker.
 
-## Decisions for Ben before building
+## Decisions (Ben, 2026-12-18)
 
-Each has a recommendation; the plan below assumes it.
-
-1. **Which tasks can have an alert?** Recommended: daily rituals and ordinary tasks (one-offs and
-   repeating copies). A repeating rule carries the alert so every copy gets it, and the
-   "make the rule match" bar (`domain/ruleDrift.ts`) covers it.
-2. **What the alert says.** Recommended: an optional message Ben types per task ("Wrap up, X is
-   due at 6"), falling back to a plain line built from the task name. Ben writes his own words;
-   the fallback wording goes to him for approval before it ships.
-3. **How many alert times per task.** Recommended: a list, so one task can have a heads-up and a
-   late nudge. The editor starts with one row and an "add another" link.
-4. **When an ordinary task counts as owed.** Recommended: every app-day it is open, unless it is
-   snoozed (Not Today) or its deadline is still in the future and Ben ticks "only from the
-   deadline day". A ritual is owed on its window days until done or skipped that day.
-5. **Snooze from the notification** ("remind me in 15 minutes"): left out of v1. Whether iOS
-   web push shows action buttons is unverified; check Apple's current docs before offering it.
+1. **Which tasks:** daily rituals and ordinary tasks (one-offs and repeating copies). A repeating
+   rule carries its alerts so every copy gets them, and the "make the rule match" bar
+   (`domain/ruleDrift.ts`) covers them.
+2. **What it says:** Ben's own message per alert, with a few generic presets to pick from, and a
+   plain line built from the task name when the message is left empty. The preset and fallback
+   wording goes to Ben for approval before it ships.
+3. **How many:** a list per task. The editor allows up to 3 (more isn't needed in practice),
+   starting with one row and an "add another" link.
+4. **When it fires:** each alert is either **daily** at a time, on every app-day the task is owed,
+   or **once** at a chosen date and time. Owed means: a ritual on its window days until done or
+   skipped that day; an ordinary task every day it's open and not snoozed (Not Today). A one-time
+   alert fires once unless the task is done first; it suits a one-off like a concert ("remind me
+   at 5"). It takes a date and time directly rather than "N hours before", since tasks have a
+   deadline date but no time of day; the date defaults to the deadline when there is one.
+5. **Snooze buttons on the notification:** out for now.
 
 ## Why the existing timebox alarm isn't enough
 
@@ -43,7 +44,8 @@ that started the box. Missed-task alerts differ in three ways:
 ## Design
 
 ### Data (synced, so `merge.ts` and the Things import's preserved fields must list it)
-- `Task.alerts?: Array<{ at: 'HH:MM'; text?: string; fromDeadline?: boolean }>`
+- `Task.alerts?: Array<{ at: 'HH:MM'; on?: 'YYYY-MM-DD'; text?: string }>`, at most 3.
+  With `on`, the alert fires once on that app-day; without it, on every owed day.
 - `RecurrenceTemplate.alerts?`, the same shape, copied to each spawned copy and compared in
   `ruleDrift.ts`.
 
@@ -55,7 +57,7 @@ subscriptions, and the app-days already settled (done or skipped).
 - `settle(dayKey)`: today is done; skip today's remaining alerts.
 - `remove`: drop everything (alerts removed, task deleted, or a one-off completed for good).
 - `alarm()`: if the day isn't settled, push to every subscription (dropping ones that answer
-  404/410), then re-arm. Notification tag `task-alert`.
+  404/410), then re-arm. A dated alert isn't re-armed. Notification tag `task-alert`.
 - A new `[[migrations]]` entry with `new_sqlite_classes = ["TaskAlert"]`; the timebox class is
   untouched.
 - Next-fire computation is a pure function (time zone, rollover hour, weekdays, settled days),
@@ -77,17 +79,18 @@ subscriptions, and the app-days already settled (done or skipped).
 
 ### Editor
 An "alert if not done by" row in the task editor, beside the ritual and repeat rows: a time
-input, an optional message, and "add another". On a repeating copy, the drift bar offers to copy
+input, an optional date ("every day" when empty), an optional message, and "add another". On a repeating copy, the drift bar offers to copy
 it to the rule.
 
 ## Known gap, stated up front
 A repeating copy only exists after the app has run its spawn sweep that day. If the app isn't
-opened on a day a new copy is due, that copy's alert can't fire. Rituals don't have this gap: the
-Worker re-arms them itself. Closing it would mean the Worker knowing the repeat rules; that is a
+opened on a day a new copy is due, that copy's alert can't fire. Rituals and dated one-off alerts don't have this gap: the Worker
+holds them itself. Closing it would mean the Worker knowing the repeat rules; that is a
 v2 question.
 
 ## Tests
-- Unit: next-fire across time zones, DST changes and the rollover hour; the owed-today rule; the
+- Unit: next-fire across time zones, DST changes and the rollover hour, including a dated alert
+  that fires once and one whose date has passed; the owed-today rule; the
   client diff (schedule, settle, remove, and a cancel never delayed by a failed schedule).
 - E2E with a stubbed Worker: set an alert, tick the task, see the settle request; remove the alert,
   see the remove; a locked list's alert payload carries no name.
