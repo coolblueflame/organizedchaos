@@ -6,6 +6,7 @@
   import { toast } from './lib/ui/toast.svelte';
   import { searchQuery } from './lib/ui/searchState.svelte';
   import { checkTimeboxes } from './lib/ui/timeboxWatch.svelte';
+  import { checkTaskAlerts } from './lib/ui/alertWatch.svelte';
   import { scheduledAlarms, syncAlarms } from './lib/state/alarmPush.svelte';
   import { syncTaskAlerts } from './lib/state/taskAlertPush.svelte';
 
@@ -84,6 +85,7 @@
       // sends nothing, and is a no-op entirely until Settings configures it.
       void syncAlarms(app.state.tasks, app.state.lists, app.state.settings);
       void syncTaskAlerts(app.state.tasks, app.state.lists, app.state.settings);
+      checkTaskAlerts(app.state.tasks, app.state.lists, app.state.settings);
     };
     // BOTH edges on purpose (2026-08-08 report): visible catches up after a
     // suspension; hidden is the last gasp BEFORE one. Complete a boxed task

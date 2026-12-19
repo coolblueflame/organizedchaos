@@ -33,6 +33,13 @@
 
   function add(): void {
     save([...alerts, { at: '18:00' }]);
+    // Without a Worker the open app raises the alert itself, which needs
+    // permission; this tap is the gesture a browser requires to ask.
+    try {
+      if (workerless && 'Notification' in window && Notification.permission === 'default') {
+        void Notification.requestPermission();
+      }
+    } catch { /* no notifications on this browser */ }
   }
 
   /** "Once" starts on the task's deadline when it has one, else today. */
@@ -76,7 +83,7 @@
     </button>
   {/if}
   {#if alerts.length > 0 && workerless}
-    <p class="hint" data-testid="alert-workerless">alerts reach your phone once the alarm Worker is set up in Settings</p>
+    <p class="hint" data-testid="alert-workerless">without the alarm Worker (Settings), alerts only show while the app is open</p>
   {/if}
 </div>
 
