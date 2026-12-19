@@ -7,6 +7,7 @@
   import { searchQuery } from './lib/ui/searchState.svelte';
   import { checkTimeboxes } from './lib/ui/timeboxWatch.svelte';
   import { scheduledAlarms, syncAlarms } from './lib/state/alarmPush.svelte';
+  import { syncTaskAlerts } from './lib/state/taskAlertPush.svelte';
 
   // Spawn-sweep triggers beyond init (spec §5): returning to the app, and the
   // 4am rollover while it stays open. The timer re-arms itself each rollover.
@@ -82,6 +83,7 @@
       // The remote half rides the same beat: a cheap diff that almost always
       // sends nothing, and is a no-op entirely until Settings configures it.
       void syncAlarms(app.state.tasks, app.state.lists, app.state.settings);
+      void syncTaskAlerts(app.state.tasks, app.state.lists, app.state.settings);
     };
     // BOTH edges on purpose (2026-08-08 report): visible catches up after a
     // suspension; hidden is the last gasp BEFORE one. Complete a boxed task
@@ -109,6 +111,19 @@
       void t.timeboxEndsAt; void t.completedAt; void t.deleted;
     }
     void syncAlarms(app.state.tasks, app.state.lists, app.state.settings);
+  });
+
+  // The same for task alerts: finishing, skipping, snoozing or editing one
+  // reaches the Worker in the same tick, before the phone can be pocketed.
+  $effect(() => {
+    if (!app.ready) return;
+    for (const t of app.state.tasks) {
+      if (t.alerts === undefined) continue;
+      for (const a of t.alerts) { void a.at; void a.on; void a.text; }
+      void t.completedAt; void t.deleted; void t.name;
+      void t.ritualDoneDay; void t.ritualDoneSlots; void t.notTodayUntil;
+    }
+    void syncTaskAlerts(app.state.tasks, app.state.lists, app.state.settings);
   });
 
   // Keyboard: Cmd/Ctrl+Z undoes the last consequential action long after its
