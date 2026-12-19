@@ -16,3 +16,12 @@ class_name = "TimeboxAlarm"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["TimeboxAlarm"]
+
+# Missed-task alerts: one object per task, re-arming itself daily.
+[[durable_objects.bindings]]
+name = "TASK_ALERT"
+class_name = "TaskAlert"
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["TaskAlert"]

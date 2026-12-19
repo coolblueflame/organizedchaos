@@ -6,9 +6,10 @@
  * bugs this file now guards against were silent — the alarm fired on time and
  * did nothing, with no error anywhere to explain it.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { zonedMoment } from './alertSchedule';
 // @ts-expect-error — plain .js Worker module without type declarations
-import { TimeboxAlarm as RawTimeboxAlarm } from '../../../tools/alarm-worker/worker.js';
+import { TaskAlert as RawTaskAlert, TimeboxAlarm as RawTimeboxAlarm } from '../../../tools/alarm-worker/worker.js';
 
 /** The Worker is untyped JS, so state its contract here and hold it to that. */
 interface AlarmObject {
@@ -154,5 +155,122 @@ describe('alarm retries (2026-08-22: "I got two pushes, one soon after the other
     await expect(obj.alarm()).rejects.toThrow();
     await obj.alarm();
     expect(sent, 'a known rejection is worth another go').toHaveLength(2);
+  });
+});
+
+describe('TaskAlert', () => {
+  interface AlertObject {
+    fetch(request: Request): Promise<Response>;
+    alarm(): Promise<void>;
+  }
+  const TaskAlert = RawTaskAlert as new (ctx: unknown, env: unknown) => AlertObject;
+  const tz = 'America/Regina';
+  const at = (day: string, hhmm: string) => zonedMoment(day, hhmm, tz);
+  const SUB2 = { endpoint: 'https://push.example/phone', keys: { p256dh: 'x', auth: 'y' } };
+  const spec = (over: Record<string, unknown> = {}) => ({
+    alerts: [{ at: '18:00', title: 'T', body: 'B' }],
+    timeZone: tz, rolloverHour: 4, settled: [], ...over,
+  });
+
+  /** An alert object whose pushes are recorded, answering with `status`. */
+  function alertObject(status = 201) {
+    const ctx = fakeCtx();
+    const sent: Array<{ endpoint: string; title?: string }> = [];
+    class Testable extends TaskAlert {
+      async sendPush(subscription: { endpoint: string }, payload: { title?: string }) {
+        sent.push({ endpoint: subscription.endpoint, title: payload.title });
+        return status;
+      }
+    }
+    return { ctx, sent, obj: new Testable(ctx, ENV) };
+  }
+  /** Run the alarm the way the runtime does: at its armed moment. */
+  async function fire(ctx: ReturnType<typeof fakeCtx>, obj: AlertObject) {
+    vi.setSystemTime(ctx.peek().alarmAt!);
+    await obj.alarm();
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  it('fires daily, re-arming itself for the next day', async () => {
+    vi.useFakeTimers({ now: at('2027-01-10', '12:00') });
+    const { ctx, sent, obj } = alertObject();
+    await obj.fetch(post({ action: 'put', spec: spec(), subscription: SUB }));
+    expect(ctx.peek().alarmAt).toBe(at('2027-01-10', '18:00'));
+
+    await fire(ctx, obj);
+    expect(sent).toEqual([{ endpoint: SUB.endpoint, title: 'T' }]);
+    expect(ctx.peek().alarmAt, 'tomorrow, with no app involved').toBe(at('2027-01-11', '18:00'));
+  });
+
+  it('sends to every device that signed up', async () => {
+    vi.useFakeTimers({ now: at('2027-01-10', '12:00') });
+    const { ctx, sent, obj } = alertObject();
+    await obj.fetch(post({ action: 'put', spec: spec(), subscription: SUB }));
+    await obj.fetch(post({ action: 'put', spec: spec(), subscription: SUB2 }));
+    await fire(ctx, obj);
+    expect(sent.map((s) => s.endpoint).sort()).toEqual([SUB2.endpoint, SUB.endpoint].sort());
+  });
+
+  it('skips a settled day, and a late device cannot un-settle it', async () => {
+    vi.useFakeTimers({ now: at('2027-01-10', '12:00') });
+    const { ctx, sent, obj } = alertObject();
+    await obj.fetch(post({ action: 'put', spec: spec({ settled: ['2027-01-10'] }), subscription: SUB }));
+    await obj.fetch(post({ action: 'put', spec: spec({ settled: [] }), subscription: SUB2 }));
+    expect(ctx.peek().alarmAt).toBe(at('2027-01-11', '18:00'));
+    await fire(ctx, obj);
+    expect(sent).toHaveLength(2); // the 11th, to both devices
+  });
+
+  it('stays silent if the day is settled after the alarm was armed', async () => {
+    vi.useFakeTimers({ now: at('2027-01-10', '12:00') });
+    const { ctx, sent, obj } = alertObject();
+    await obj.fetch(post({ action: 'put', spec: spec(), subscription: SUB }));
+    const armedAt = ctx.peek().alarmAt;
+    // The settle re-arms to tomorrow; an alarm already in flight must still hold its tongue.
+    await obj.fetch(post({ action: 'put', spec: spec({ settled: ['2027-01-10'] }) }));
+    ctx.peek().map.set('armed', { at: armedAt, index: 0, appDay: '2027-01-10' });
+    await fire(ctx, obj);
+    expect(sent).toEqual([]);
+  });
+
+  it('fires a one-time alert once, then disarms', async () => {
+    vi.useFakeTimers({ now: at('2027-01-10', '12:00') });
+    const { ctx, sent, obj } = alertObject();
+    await obj.fetch(post({
+      action: 'put', subscription: SUB,
+      spec: spec({ alerts: [{ at: '17:00', on: '2027-01-15', title: 'Concert', body: 'B' }] }),
+    }));
+    await fire(ctx, obj);
+    expect(sent).toEqual([{ endpoint: SUB.endpoint, title: 'Concert' }]);
+    expect(ctx.peek().alarmAt).toBeNull();
+  });
+
+  it('never repeats an alert when the runtime retries the alarm', async () => {
+    vi.useFakeTimers({ now: at('2027-01-10', '12:00') });
+    const { ctx, sent, obj } = alertObject();
+    await obj.fetch(post({ action: 'put', spec: spec(), subscription: SUB }));
+    const armed = ctx.peek().map.get('armed');
+    await fire(ctx, obj);
+    ctx.peek().map.set('armed', armed); // as if the re-arm never landed
+    await obj.alarm();
+    expect(sent).toHaveLength(1);
+  });
+
+  it('drops a device the push service says is gone', async () => {
+    vi.useFakeTimers({ now: at('2027-01-10', '12:00') });
+    const { ctx, obj } = alertObject(410);
+    await obj.fetch(post({ action: 'put', spec: spec(), subscription: SUB }));
+    await fire(ctx, obj);
+    expect(ctx.peek().map.get('subscriptions')).toEqual({});
+  });
+
+  it('forgets everything on remove', async () => {
+    vi.useFakeTimers({ now: at('2027-01-10', '12:00') });
+    const { ctx, obj } = alertObject();
+    await obj.fetch(post({ action: 'put', spec: spec(), subscription: SUB }));
+    await obj.fetch(post({ action: 'remove' }));
+    expect(ctx.peek().alarmAt).toBeNull();
+    expect(ctx.peek().map.size).toBe(0);
   });
 });
