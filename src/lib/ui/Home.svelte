@@ -42,6 +42,7 @@
   import { closeOnOutsideOrEscape } from './dismiss';
   import { celebrateFromElement } from './fx/celebrate';
   import { completionCounts } from '../domain/stats';
+  import { revealOnApproach } from './lazyReveal';
 
   let quickAddOpen = $state(false);
 
@@ -325,6 +326,9 @@
    * work down it without losing their place.
    */
   let queueEditId = $state<string | null>(null);
+  /** Queue rows mounted so far; grows a page at a time as the end scrolls near. */
+  const QUEUE_PAGE = 80;
+  let queueBudget = $state(QUEUE_PAGE);
   // Only "open" while that task is still in the queue: a task completed from
   // its own editor leaves the queue, and a stale id would swallow the next Escape.
   $effect(() => closeOnOutsideOrEscape(
@@ -603,8 +607,9 @@
         </button>
       </div>
       <!-- Budgeted like every per-task surface: a multi-select can queue
-           hundreds in one gesture, and home must not mount them all. -->
-      {#each shownQueue.slice(0, 80) as t, i (t.id)}
+           hundreds in one gesture, and home must not mount them all at once.
+           The rest mount a page at a time as the scroll nears the end. -->
+      {#each shownQueue.slice(0, queueBudget) as t, i (t.id)}
         {@const out = queueParts.snoozed.includes(t)}
         <div class="q-row" class:lifted={queueDragId === t.id} class:snoozed={out}
           class:editing={queueEditId === t.id}
@@ -641,8 +646,10 @@
           {/if}
         </div>
       {/each}
-      {#if shownQueue.length > 80}
-        <p class="q-more">…and {shownQueue.length - 80} more queued</p>
+      {#if shownQueue.length > queueBudget}
+        <p class="q-more" data-testid="queue-more" use:revealOnApproach={() => (queueBudget += QUEUE_PAGE)}>
+          …and {shownQueue.length - queueBudget} more queued
+        </p>
       {/if}
     </section>
   {/if}

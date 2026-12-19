@@ -352,3 +352,66 @@ test('a "not today" on a queued task rests at the bottom, marked, and is back in
   await expect.poll(() => queueNames(page)).toEqual(['first', 'second', 'third']);
   await expect(page.locator('[data-queue-snoozed]')).toHaveCount(0);
 });
+
+test('a long queue loads the rest as you scroll, and its last row can be dragged', async ({ page }) => {
+  await reset(page);
+  await makeList(page, 'Many');
+  await page.getByTestId('back').click();
+  const listId = (await page.getByTestId(/^list-row-/).first().getAttribute('data-testid'))!
+    .replace('list-row-', '');
+
+  // 200 queued tasks straight into IndexedDB: well past the first page of 80.
+  const ids = Array.from({ length: 200 }, (_, i) => `q${i}`);
+  await page.evaluate(({ listId, ids }) => new Promise<void>((resolve, reject) => {
+    const req = indexedDB.open('organizedchaos');
+    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const tx = req.result.transaction(['tasks', 'kv'], 'readwrite');
+      const now = Date.now();
+      for (const id of ids) {
+        tx.objectStore('tasks').put({
+          id, listId, name: `quick ${id}`, notes: '', tagIds: [], priority: 'medium',
+          inProgress: false, createdAt: now, updatedAt: now, deleted: false,
+        });
+      }
+      tx.objectStore('kv').put({ key: 'dayQueue', value: { data: ids, updatedAt: now } });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    };
+  }), { listId, ids });
+  await page.reload();
+  await expect(page.getByTestId('queue-section')).toContainText('· 200');
+
+  // Scrolling toward the end mounts the next page until none is left.
+  const more = page.getByTestId('queue-more');
+  await expect(more).toBeVisible();
+  await expect.poll(async () => {
+    if (await more.count()) await more.scrollIntoViewIfNeeded().catch(() => {});
+    return more.count();
+  }, { timeout: 10_000 }).toBe(0);
+  await expect(page.getByTestId('queue-row-q199')).toBeVisible();
+
+  // The last row drags like any other: move it above the one before it.
+  await page.evaluate(() => {
+    const grip = document.querySelector('[data-testid="queue-drag-q199"]')!;
+    const g = grip.getBoundingClientRect();
+    const above = document.querySelector('[data-queue-row="q198"]')!.getBoundingClientRect();
+    const fire = (type: string, target: EventTarget, x: number, y: number) =>
+      target.dispatchEvent(new PointerEvent(type, {
+        bubbles: true, clientX: x, clientY: y, button: 0, pointerId: 1, pointerType: 'mouse',
+      }));
+    fire('pointerdown', grip, g.x + 4, g.y + 4);
+    fire('pointermove', window, g.x + 4, g.y - 10);
+    fire('pointermove', window, above.x + 40, above.y + 2);
+    fire('pointermove', window, above.x + 40, above.y + 3);
+    fire('pointerup', window, above.x + 40, above.y + 3);
+  });
+  const storedTail = () => page.evaluate(() => new Promise<string[]>((resolve) => {
+    const req = indexedDB.open('organizedchaos');
+    req.onsuccess = () => {
+      const get = req.result.transaction('kv').objectStore('kv').get('dayQueue');
+      get.onsuccess = () => resolve((get.result?.value?.data ?? []).slice(-2));
+    };
+  }));
+  await expect.poll(storedTail).toEqual(['q199', 'q198']);
+});

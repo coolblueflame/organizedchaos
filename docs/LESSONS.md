@@ -190,7 +190,8 @@ a locked list's task regardless of session state, since they render on the lock 
 
 ### Performance at Ben's scale (tens of thousands of rows with history)
 - Any view rendering one component per task goes through a budget (`ui/lazyReveal.ts`; search
-  capped at 50, queue at 80). Budgets grow toward a deep-linked row.
+  capped at 50; the queue mounts 80 rows, then 80 more each time its end nears). Budgets grow
+  toward a deep-linked row.
 - Full-library scans in `$derived` work on `$state.snapshot(tasks)`; proxy traps cost seconds
   on a phone.
 - Time-derived state rides `ui/clock.svelte.ts` (shared tick), never a frozen `new Date()`.
